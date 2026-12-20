@@ -105,17 +105,20 @@ def pitched_roof(c, x, y, w, h, pal, seed):
     # tile rows with staggered joints
     for row in range(y + 4, y + h, 5):
         base = pal["roof_top"] if row < ridge else shade(pal["roof"], 0.82)
-        c.hline(x, row, w, shade(base, 0.84))
-        c.hline(x, row + 1, w, mix(base, (255, 250, 240, 255), 0.10))
+        c.hline(x, row, w, shade(base, 0.74))
+        c.hline(x, row + 1, w, mix(base, (255, 250, 240, 255), 0.18))
         offset = (row // 5) % 2 * 4
         for col in range(x + offset, x + w, 8):
             c.vline(col, row - 4, 4, shade(base, 0.86))
     # ridge cap
-    c.hline(x, ridge - 1, w, mix(pal["roof_top"], (255, 248, 232, 255), 0.4))
-    c.hline(x, ridge, w, shade(pal["roof"], 0.72))
+    c.hline(x, ridge - 2, w, mix(pal["roof_top"], (255, 248, 232, 255), 0.45))
+    c.hline(x, ridge - 1, w, shade(pal["roof_top"], 0.7))
+    c.hline(x, ridge, w, shade(pal["roof"], 0.58))
+    c.hline(x, ridge + 1, w, mix(pal["roof"], (30, 30, 34, 255), 0.22))
     # eaves: light on the top edge, shadow on the bottom
     c.hline(x, y, w, mix(pal["roof_top"], (255, 250, 235, 255), 0.25))
-    c.hline(x, y + h - 1, w, shade(pal["roof"], 0.62))
+    c.hline(x, y + h - 2, w, shade(pal["roof"], 0.58))
+    c.hline(x, y + h - 1, w, shade(pal["roof"], 0.44))
     # parapet shadow falling inwards from the sun side
     for i in range(3):
         c.hline(x, y + i, w, mix(pal["roof_top"], (40, 40, 44, 255), 0.18 - i * 0.05))
@@ -147,11 +150,13 @@ def water_tank(c, x, y):
 
 def ac_unit(c, x, y, w=12, h=9):
     drop_shadow(c, x, y, w, h, 2)
-    c.rect(x, y, w, h, (162, 166, 170, 255))
-    c.rect(x + 1, y + 1, w - 2, h - 2, (198, 202, 206, 255))
-    for k in range(2, h - 2, 2):
-        c.hline(x + 2, y + k, w - 4, (168, 172, 176, 255))
-    c.rect(x + 1, y + 1, 2, 2, (222, 226, 230, 255))
+    c.rect(x, y, w, h, (96, 100, 104, 255))          # dark casing
+    c.rect(x + 1, y + 1, w - 2, h - 2, (132, 136, 140, 255))
+    for k in range(2, h - 3, 2):
+        c.hline(x + 2, y + k, w - 4, (84, 88, 92, 255))   # slats
+    c.hline(x + 1, y + 1, w - 2, (172, 176, 180, 255))    # lit top edge
+    c.vline(x + 1, y + 1, h - 2, (160, 164, 168, 255))
+    c.rect(x + w - 4, y + h - 4, 3, 3, (72, 76, 80, 255))
 
 
 def skylight(c, x, y, w=14, h=10):
@@ -183,9 +188,9 @@ def planter(c, x, y, w=16, h=8):
 
 def wall_strip(c, x, y, w, h, pal, style, seed):
     """The street-side wall, seen almost edge on: shadowed, with a door."""
-    c.rect(x, y, w, h, shade(pal["wall"], 0.78))
-    texture(c, x, y, w, h, shade(pal["wall"], 0.78), shade(pal["wall_dark"], 0.82), seed, 0.08)
-    c.rect(x, y, w, 4, shade(pal["wall"], 0.52))
+    c.rect(x, y, w, h, shade(pal["wall"], 0.60))
+    texture(c, x, y, w, h, shade(pal["wall"], 0.60), shade(pal["wall_dark"], 0.68), seed, 0.09)
+    c.rect(x, y, w, 4, shade(pal["wall"], 0.42))
     c.hline(x, y + 4, w, shade(pal["wall_dark"], 0.7))
     c.rect(x, y + h - 3, w, 3, shade(pal["wall_dark"], 0.86))
     if style == "shop":

@@ -60,6 +60,7 @@ class GameScreen(
     private lateinit var peds: PedestrianSystem
     private var stuckTest: StuckTest? = null
     private var chaseDemo: ChaseDriver? = null
+    private var chaseLog = 0f
 
     private val player = Player()
     private val grid = GridDrive(map)
@@ -274,6 +275,16 @@ class GameScreen(
         traffic.update(dt)
         peds.update(dt)
         police.update(dt, player.x, player.y, atlas)
+        if (System.getenv("PIXELCITY_CHASE") != null) {
+            chaseLog += dt
+            if (chaseLog > 1f) {
+                chaseLog = 0f
+                var near = 9999f
+                for (p in police.cars) near = min(near, hypot(p.x - player.x, p.y - player.y))
+                println("CHASE police=" + police.cars.size + " level=" + police.level +
+                    " nearest=" + near + " heat=" + police.heat)
+            }
+        }
         if (driving) checkPoliceContact()
 
         if (controls.buttonTapped) {

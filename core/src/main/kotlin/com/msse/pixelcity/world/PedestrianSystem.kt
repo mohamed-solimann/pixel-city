@@ -3,6 +3,8 @@ package com.msse.pixelcity.world
 import com.msse.pixelcity.entities.Pedestrian
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -126,8 +128,60 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
         }
     }
 
+    /** A car just hit this person: they are thrown, then get up and walk off. */
+    fun hit(p: Pedestrian, dirX: Float, dirY: Float, power: Float) {
+        if (p.knock > 0f) return
+        p.knock = 0.9f
+        p.down = 0f
+        p.vx = dirX * max(60f, power * 0.9f)
+        p.vy = dirY * max(60f, power * 0.9f)
+        p.hasTarget = false
+        p.dwell = 0f
+    }
+
+    /** Everyone near a crash scatters away from it. */
+    fun fleeFrom(x: Float, y: Float, radius: Float) {
+        for (p in people) {
+            if (p.knock > 0f || p.down > 0f) continue
+            val d = hypot(p.x - x, p.y - y)
+            if (d > radius) continue
+            val nx = if (d > 0.01f) (p.x - x) / d else 1f
+            val ny = if (d > 0.01f) (p.y - y) / d else 0f
+            p.destX = (p.x + nx * 200f).coerceIn(16f, map.world - 16f)
+            p.destY = (p.y + ny * 200f).coerceIn(16f, map.world - 16f)
+            p.hasTarget = false
+            p.dwell = 0f
+            p.speed = 48f
+        }
+    }
+
     fun update(dt: Float) {
         for (p in people) {
+            if (p.knock > 0f) {
+                p.knock -= dt
+                p.x = (p.x + p.vx * dt).coerceIn(16f, map.world - 16f)
+                p.y = (p.y + p.vy * dt).coerceIn(16f, map.world - 16f)
+                p.vx *= (1f - min(1f, 4f * dt))
+                p.vy *= (1f - min(1f, 4f * dt))
+                p.dir = if (abs(p.vx) > abs(p.vy)) (if (p.vx > 0) "right" else "left")
+                else (if (p.vy > 0) "up" else "down")
+                if (p.knock <= 0f) {
+                    p.knock = 0f
+                    p.down = 1.8f
+                    p.vx = 0f
+                    p.vy = 0f
+                }
+                continue
+            }
+            if (p.down > 0f) {
+                p.down -= dt
+                if (p.down <= 0f) {
+                    p.down = 0f
+                    p.speed = 26f + rnd.nextFloat() * 16f
+                    chooseDestination(p)
+                }
+                continue
+            }
             if (p.dwell > 0f) {
                 p.dwell -= dt
                 p.frame = 0

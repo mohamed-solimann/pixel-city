@@ -56,6 +56,7 @@ class WorldRenderer(
         val top = cam.position.y + vh / 2f
 
         drawGround(batch, left, right, bottom, top)
+        drawDebris(batch, left, right, bottom, top)
 
         items.clear()
         poolIndex = 0
@@ -119,6 +120,9 @@ class WorldRenderer(
     var cars: List<Car> = emptyList()
     var pedestrians: List<Pedestrian> = emptyList()
     var impacts: List<TrafficSystem.Impact> = emptyList()
+
+    /** Broken street furniture: x, y, colour index. */
+    var debris: List<FloatArray> = emptyList()
 
     private val comparator = Comparator<Item> { a, b -> b.y.compareTo(a.y) }
 
@@ -202,6 +206,28 @@ class WorldRenderer(
         )
     }
 
+    private fun drawDebris(batch: SpriteBatch, left: Float, right: Float, bottom: Float, top: Float) {
+        for (d in debris) {
+            val x = d[0]
+            val y = d[1]
+            if (x < left - 24f || x > right + 24f || y < bottom - 24f || y > top + 24f) continue
+            val kind = d[2].toInt()
+            batch.setColor(
+                when (kind) {
+                    0 -> Color(0.34f, 0.34f, 0.37f, 1f)
+                    1 -> Color(0.52f, 0.49f, 0.42f, 1f)
+                    else -> Color(0.72f, 0.70f, 0.60f, 1f)
+                }
+            )
+            for (k in 0 until 5) {
+                val ox = ((k * 7) % 13) - 6f
+                val oy = ((k * 5) % 11) - 5f
+                batch.draw(ui.pixel, x + ox, y + oy, 4f, 4f)
+            }
+        }
+        batch.setColor(Color.WHITE)
+    }
+
     private fun drawImpacts(batch: SpriteBatch) {
         for (impact in impacts) {
             val t = 1f - impact.life / 0.5f
@@ -221,8 +247,15 @@ class WorldRenderer(
         }
         val w = atlas.width(name)
         val h = atlas.height(name)
-        batch.draw(ui.shadow, ped.x - 8f, ped.y - 3f, 16f, 6f)
         val region = atlas.region(name)
+        if (ped.down > 0f || ped.knock > 0f) {
+            // knocked over: the body lies across the pavement
+            batch.draw(ui.shadow, ped.x - 10f, ped.y - 4f, 20f, 7f)
+            batch.draw(region, ped.x - h / 2f, ped.y - w / 2f + 6f, h / 2f, w / 2f, h, w, 1f, 1f, 90f)
+            batch.setColor(Color.WHITE)
+            return
+        }
+        batch.draw(ui.shadow, ped.x - 8f, ped.y - 3f, 16f, 6f)
         if (ped.dir == "left") {
             batch.draw(region, ped.x + w / 2f, ped.y, -w, h)
         } else {

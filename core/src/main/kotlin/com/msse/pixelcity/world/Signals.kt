@@ -14,6 +14,17 @@ class Signals(private val blocks: Int) {
     var time = 0f
         private set
 
+    /** Intersections whose light a car has knocked down: they stop controlling traffic. */
+    private val broken = HashSet<Long>()
+
+    fun breakLight(i: Int, j: Int) {
+        if (i < 0 || j < 0 || i >= blocks || j >= blocks) return
+        broken.add(i.toLong() * 1000L + j)
+    }
+
+    fun isBroken(i: Int, j: Int): Boolean =
+        i >= 0 && j >= 0 && i < blocks && j < blocks && broken.contains(i.toLong() * 1000L + j)
+
     fun update(dt: Float) {
         time += dt
     }
@@ -39,6 +50,9 @@ class Signals(private val blocks: Int) {
         }
     }
 
-    fun isGreen(i: Int, j: Int, nsAxis: Boolean): Boolean =
-        (if (nsAxis) northSouth(i, j) else eastWest(i, j)) == Light.GREEN
+    fun isGreen(i: Int, j: Int, nsAxis: Boolean): Boolean {
+        // a knocked-down light no longer holds anyone back
+        if (isBroken(i, j)) return true
+        return (if (nsAxis) northSouth(i, j) else eastWest(i, j)) == Light.GREEN
+    }
 }

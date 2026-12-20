@@ -25,6 +25,8 @@ import com.msse.pixelcity.render.Minimap
 import com.msse.pixelcity.render.UiTextures
 import com.msse.pixelcity.render.WorldRenderer
 import com.msse.pixelcity.world.CityGenerator
+import com.msse.pixelcity.world.GridDrive
+import com.msse.pixelcity.world.Prop
 import com.msse.pixelcity.world.CityMap
 import com.msse.pixelcity.world.PedestrianSystem
 import com.msse.pixelcity.world.Signals
@@ -57,6 +59,8 @@ class GameScreen(
     private var stuckTest: StuckTest? = null
 
     private val player = Player()
+    private val grid = GridDrive(map)
+    val debris = ArrayList<FloatArray>()
     private val cam = OrthographicCamera()
     private val hudCam = OrthographicCamera()
     private val rig = CameraRig(cam)
@@ -101,6 +105,7 @@ class GameScreen(
         world.cars = traffic.cars
         world.pedestrians = peds.people
         world.impacts = traffic.impacts
+        world.debris = debris
         hud = HudRenderer(atlas, ui, font)
 
         // start on the pavement beside a crossing
@@ -165,7 +170,8 @@ class GameScreen(
 
     /**
      * His exact pose from the report: the player's car diagonal on a crossing,
-     * body over a traffic light pole, with an AI car queued behind it in the lane.
+     * body over a traffic light pole, with a yellow car boxed in beside it.
+     * Grid driving squares the car up on the first frame and drives it out.
      */
     private fun beginStuckRepro() {
         val cx = map.nodeCenterX(6)
@@ -183,6 +189,7 @@ class GameScreen(
         mine.driver = true
         mine.speed = 0f
         mine.angle = (Math.PI / 4).toFloat()
+        mine.dir = Dir.E
         mine.x = cx - 24f
         mine.y = cy + 42f
         if (pole != null) {
@@ -191,13 +198,22 @@ class GameScreen(
         }
         myCar = mine
         driving = true
-        val behind = traffic.cars.getOrNull(1)
-        if (behind != null) {
-            behind.driver = false
-            behind.angle = Dir.E.angle
-            behind.x = mine.x
-            behind.y = mine.y - 48f
-            behind.speed = 0f
+        val yellow = traffic.cars.firstOrNull { it !== mine && it.sprite == "car_yellow" }
+            ?: traffic.cars.firstOrNull { it !== mine }
+        // isolate the physics test: only the player's car and the yellow one
+        val keep = ArrayList<Car>()
+        keep.add(mine)
+        if (yellow != null) keep.add(yellow)
+        traffic.cars.clear()
+        traffic.cars.addAll(keep)
+        if (yellow != null) {
+            yellow.driver = false
+            yellow.dir = Dir.E
+            yellow.angle = Dir.E.angle
+            yellow.x = mine.x - 84f
+            yellow.y = mine.y - 58f
+            yellow.speed = 0f
+            yellow.bump = 3f
         }
         println("STUCK repro car=(" + mine.x + "," + mine.y + ") angle=" + mine.angle + " pole=" + pole)
     }
@@ -322,89 +338,225 @@ class GameScreen(
 
     // ------------------------------------------------------------- driving
 
+    private var stuckTimer = 0f
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+
+    /**
+     * Grid driving. The car's heading is always one of four directions and its
+     * body is always square to the world, so a car can never sit diagonally
+     * across a lane - the pose that used to wedge the player does not exist any
+     * more. Turns are clean 90 degree snaps at an intersection, and the car is
+     * pulled onto the lane centre line while it drives.
+     */
     private fun updateDrive(dt: Float) {
         val car = myCar ?: return
         val mx = controls.moveX
         val my = controls.moveY
         val m = min(1f, hypot(mx, my))
-
-        if (m > 0.12f) {
-            val target = atan2(my, mx)
-            var diff = target - car.angle
-            while (diff > Math.PI) diff -= (Math.PI * 2).toFloat()
-            while (diff < -Math.PI) diff += (Math.PI * 2).toFloat()
-            val turn = 3.6f * dt
-            car.angle += max(-turn, min(turn, diff))
-            car.speed += (GameConfig.CAR_MAX_SPEED * m - car.speed) * min(1f, 2.8f * dt)
-        } else {
-            car.speed += (0f - car.speed) * min(1f, 4.2f * dt)
-        }
-
-        val nx = car.x + cos(car.angle) * car.speed * dt
-        val ny = car.y + sin(car.angle) * car.speed * dt
         val hw = car.w * 0.42f
         val hh = car.h * 0.42f
-        var personAhead = false
-        for (person in peds.people) {
-            val ax = person.x - car.x
-            val ay = person.y - car.y
-            val ahead = ax * cos(car.angle) + ay * sin(car.angle)
-            val side = abs(ax * sin(car.angle) - ay * cos(car.angle))
-            if (ahead > 0 && ahead < 46f && side < 24f) personAhead = true
-        }
-        if (personAhead) car.speed = max(0f, car.speed - 420f * dt)
 
-        // Free the car from anything it already overlaps - every frame, whatever
-        // the input is. A car is never allowed to sit inside a pole, a wall or
-        // another car: that is what used to freeze the player for good.
+        car.angle = car.dir.angle
+
+        var want: Dir? = null
+        if (m > 0.25f) {
+            want = if (abs(mx) > abs(my)) {
+                if (mx > 0f) Dir.E else Dir.W
+            } else {
+                if (my > 0f) Dir.N else Dir.S
+            }
+        }
+
+        if (want != null && want != car.dir) tryTurn(car, want)
+
+        val target = if (want != null && want == car.dir) GameConfig.CAR_MAX_SPEED else 0f
+        car.speed += (target - car.speed) * min(1f, 3.4f * dt)
+        if (abs(car.speed) < 1f) car.speed = 0f
+
+        // stay in lane: the sideways axis is pulled onto the lane centre line
+        val pull = min(1f, 7f * dt)
+        if (car.dir.perpendicularX) {
+            car.x += (grid.laneX(car.x, car.dir) - car.x) * pull
+        } else {
+            car.y += (grid.laneY(car.y, car.dir) - car.y) * pull
+        }
+
         resolveOverlaps(car, hw, hh)
 
-        val stepX = car.x + cos(car.angle) * car.speed * dt
-        val stepY = car.y + sin(car.angle) * car.speed * dt
-        val hitCar = traffic.overlaps(stepX, stepY, car, 1f)
-        val hitWall = map.blockedObb(stepX, stepY, hw, hh, car.angle)
-
-        if (!hitWall && !hitCar) {
-            car.x = stepX
-            car.y = stepY
+        val nx = car.x + car.dir.dx * car.speed * dt
+        val ny = car.y + car.dir.dy * car.speed * dt
+        val other = traffic.carAt(nx, ny, car, 2f)
+        if (other != null) {
+            if (abs(car.speed) > 45f) crashInto(car, other)
+            car.speed = 0f
+        } else if (hitFurniture(car, nx, ny, hw, hh)) {
+            // the pole broke; the car drives on through the space it left
+            car.x = nx
+            car.y = ny
+        } else if (map.blocked(nx, ny, hw, hh)) {
+            car.speed = 0f
         } else {
-            // slide along whichever axis is free instead of stopping dead
-            var moved = false
-            if (!map.blockedObb(stepX, car.y, hw, hh, car.angle) && !traffic.overlaps(stepX, car.y, car, 1f)) {
-                car.x = stepX
-                moved = true
-            }
-            if (!map.blockedObb(car.x, stepY, hw, hh, car.angle) && !traffic.overlaps(car.x, stepY, car, 1f)) {
-                car.y = stepY
-                moved = true
-            }
-            if (hitCar && car.speed > 45f) {
-                traffic.impacts.add(TrafficSystem.Impact((car.x + stepX) / 2f, (car.y + stepY) / 2f, 0.5f))
-                shake = 0.3f
-            }
-            if (moved) {
-                car.speed *= 0.7f
-            } else {
-                // neither axis slid: push out along the smallest separating axis,
-                // and if the car is clear but cornered, creep sideways until a
-                // direction opens up. It can never end up frozen.
-                val push = map.pushOutObb(car.x, car.y, hw, hh, car.angle)
-                    ?: traffic.penetration(car)
-                if (push != null) {
-                    car.x += push[0]
-                    car.y += push[1]
-                } else {
-                    creepOut(car, hw, hh, dt)
-                }
-                car.speed *= 0.55f
-                if (car.speed < 6f) car.speed = 0f
-            }
+            car.x = nx
+            car.y = ny
         }
+
+        hitPeople(car, hw, hh)
+        failsafe(car, want, dt)
+
         val pad = 20f
         car.x = car.x.coerceIn(pad, map.world - pad)
         car.y = car.y.coerceIn(pad, map.world - pad)
         player.x = car.x
         player.y = car.y
+    }
+
+    /**
+     * A turn is only legal at an intersection: the car snaps onto the crossing
+     * centre and then drives out on the new lane. Anywhere else the request is
+     * ignored, so there is no way to end up angled between two lanes.
+     */
+    private fun tryTurn(car: Car, want: Dir) {
+        if (want == car.dir) return
+        if (car.dir.perpendicularX) {
+            val j = grid.nodeY(car.y)
+            val nodeY = map.nodeCenterY(j)
+            if (abs(car.y - nodeY) > 54f) return
+            car.y = nodeY
+            car.x = map.nodeCenterX(grid.nodeX(car.x))
+        } else {
+            val i = grid.nodeX(car.x)
+            val nodeX = map.nodeCenterX(i)
+            if (abs(car.x - nodeX) > 54f) return
+            car.x = nodeX
+            car.y = map.nodeCenterY(grid.nodeY(car.y))
+        }
+        car.dir = want
+        car.angle = want.angle
+        car.speed = min(car.speed, 120f)
+    }
+
+    /**
+     * The promise that the player is never frozen: if a direction is held and
+     * the car has not moved for half a second, it is placed back on the nearest
+     * lane centre. It ignores collisions, so nothing can defeat it.
+     */
+    private fun failsafe(car: Car, want: Dir?, dt: Float) {
+        if (want == null) {
+            stuckTimer = 0f
+            lastMoveX = car.x
+            lastMoveY = car.y
+            return
+        }
+        if (hypot(car.x - lastMoveX, car.y - lastMoveY) > 6f) {
+            stuckTimer = 0f
+            lastMoveX = car.x
+            lastMoveY = car.y
+            return
+        }
+        stuckTimer += dt
+        if (stuckTimer < 0.5f) return
+        stuckTimer = 0f
+
+        val laneRowY = map.nodeCenterY(grid.nodeY(car.y)) + car.dir.off
+        val laneColX = map.nodeCenterX(grid.nodeX(car.x)) + car.dir.off
+        // waiting behind traffic is not being stuck: only move the car when it
+        // is off its lane or actually inside something solid
+        val offLane = min(abs(car.y - laneRowY), abs(car.x - laneColX))
+        val insideSolid = map.blocked(car.x, car.y, car.w * 0.42f, car.h * 0.42f)
+        if (offLane < 2f && !insideSolid) {
+            lastMoveX = car.x
+            lastMoveY = car.y
+            return
+        }
+        if (abs(car.y - laneRowY) <= abs(car.x - laneColX)) {
+            car.y = laneRowY
+            if (car.dir.perpendicularX) car.dir = if (want.dx < 0f) Dir.W else Dir.E
+        } else {
+            car.x = laneColX
+            if (!car.dir.perpendicularX) car.dir = if (want.dy < 0f) Dir.S else Dir.N
+        }
+        car.angle = car.dir.angle
+        car.speed = 0f
+        resolveOverlaps(car, car.w * 0.42f, car.h * 0.42f)
+        lastMoveX = car.x
+        lastMoveY = car.y
+        println("FAILSAFE reposition (" + car.x + "," + car.y + ") dir=" + car.dir)
+    }
+
+    /** A crash, not a wall: the struck car is knocked on, the player bounces back. */
+    private fun crashInto(car: Car, other: Car) {
+        val dx = other.x - car.x
+        val dy = other.y - car.y
+        val len = max(0.01f, hypot(dx, dy))
+        other.x += other.dir.dx * 10f
+        other.y += other.dir.dy * 10f
+        other.speed = 0f
+        other.bump = 0.55f
+        other.still = 0f
+        car.speed = -min(70f, abs(car.speed) * 0.35f)
+        car.x -= dx / len * 4f
+        car.y -= dy / len * 4f
+        traffic.impacts.add(TrafficSystem.Impact((car.x + other.x) / 2f, (car.y + other.y) / 2f, 0.5f))
+        shake = max(shake, 0.35f)
+        audio.impact()
+    }
+
+    /** Knocks over anyone the car runs into; people nearby scatter. */
+    private fun hitPeople(car: Car, hw: Float, hh: Float) {
+        if (abs(car.speed) < 25f) return
+        for (person in peds.people) {
+            if (abs(person.x - car.x) < hw + 6f && abs(person.y - car.y) < hh + 8f) {
+                peds.hit(person, car.dir.dx, car.dir.dy, abs(car.speed))
+                traffic.impacts.add(TrafficSystem.Impact(person.x, person.y, 0.4f))
+                peds.fleeFrom(person.x, person.y, 140f)
+                shake = max(shake, 0.22f)
+                audio.impact()
+                car.speed *= 0.85f
+            }
+        }
+    }
+
+    /**
+     * Poles, lights and hydrants break when a car hits them: the sprite and its
+     * collision box go away for good, debris is left behind, and a broken
+     * traffic light stops controlling its junction.
+     */
+    private fun hitFurniture(car: Car, nx: Float, ny: Float, hw: Float, hh: Float): Boolean {
+        if (abs(car.speed) < 40f) return false
+        var broke = false
+        val hit = ArrayList<com.badlogic.gdx.math.Rectangle>()
+        for (r in map.solids) {
+            if (nx + hw > r.x && nx - hw < r.x + r.width && ny + hh > r.y && ny - hh < r.y + r.height) hit.add(r)
+        }
+        for (r in hit) {
+            val prop = propFor(r) ?: continue
+            if (!BREAKABLE.contains(prop.sprite)) continue
+            map.removeSolid(r)
+            map.props.remove(prop)
+            if (prop.signalI >= 0) signals.breakLight(prop.signalI, prop.signalJ)
+            debris.add(floatArrayOf(r.x + r.width / 2f, r.y + r.height / 2f, (prop.sprite.length % 3).toFloat()))
+            shake = max(shake, 0.25f)
+            audio.impact()
+            broke = true
+        }
+        return broke
+    }
+
+    private fun propFor(r: com.badlogic.gdx.math.Rectangle): Prop? {
+        var best: Prop? = null
+        var bestDistance = 30f
+        for (p in map.props) {
+            val d = hypot(
+                p.x + p.w / 2f - (r.x + r.width / 2f),
+                p.y + p.h * 0.3f - (r.y + r.height / 2f)
+            )
+            if (d < bestDistance) {
+                bestDistance = d
+                best = p
+            }
+        }
+        return best
     }
 
     /**
@@ -431,24 +583,8 @@ class GameScreen(
         }
     }
 
-    /**
-     * Last-resort escape: the car overlaps nothing but every direction it tried
-     * was blocked, so slide it sideways at walking pace towards whichever side
-     * is free. Slow, but the player is never left unable to move.
-     */
-    private fun creepOut(car: Car, hw: Float, hh: Float, dt: Float) {
-        val sideX = -sin(car.angle)
-        val sideY = cos(car.angle)
-        val speed = 70f * dt
-        for (side in floatArrayOf(1f, -1f)) {
-            val nx = car.x + sideX * side * speed
-            val ny = car.y + sideY * side * speed
-            if (!map.blockedObb(nx, ny, hw, hh, car.angle) && !traffic.overlaps(nx, ny, car, 1f)) {
-                car.x = nx
-                car.y = ny
-                return
-            }
-        }
+    companion object {
+        private val BREAKABLE = setOf("traffic_light", "streetlight_a", "hydrant_a", "bin_a")
     }
 
     // ------------------------------------------------------------- cars

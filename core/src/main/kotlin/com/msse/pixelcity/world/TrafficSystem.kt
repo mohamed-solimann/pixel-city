@@ -100,6 +100,12 @@ class TrafficSystem(
 
     /** True when a body centred at (x, y) would overlap another car. */
     /** True when the car would overlap another car if it sat at (x, y). */
+    /** The car that would be overlapped at (x, y), or null. */
+    fun carAt(x: Float, y: Float, self: Car?, pad: Float): Car? {
+        if (self == null) return null
+        return firstOverlap(x, y, self)
+    }
+
     fun overlaps(x: Float, y: Float, self: Car?, pad: Float): Boolean {
         if (self == null) return false
         val a = Obb(x, y, self.w / 2f, self.h / 2f, self.angle)
@@ -261,10 +267,8 @@ class TrafficSystem(
             c.y = ny
         }
 
-        var da = d.angle - c.angle
-        while (da > Math.PI) da -= (Math.PI * 2).toFloat()
-        while (da < -Math.PI) da += (Math.PI * 2).toFloat()
-        c.angle += max(-9f * dt, min(9f * dt, da))
+        // grid driving: a car never holds an angle between two directions
+        c.angle = d.angle
 
         val done = if (d.perpendicularX) (c.y - ty) * d.dy >= 0 else (c.x - tx) * d.dx >= 0
         if (done) {

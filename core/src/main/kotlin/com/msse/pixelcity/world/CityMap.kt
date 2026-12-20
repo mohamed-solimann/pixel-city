@@ -232,6 +232,12 @@ class CityMap {
         insert(r)
     }
 
+    /** Takes a solid out of the world (a pole a car knocked down). */
+    fun removeSolid(r: Rectangle) {
+        solids.remove(r)
+        for (i in buckets.indices) buckets[i].remove(r)
+    }
+
     fun addSolid(x: Float, y: Float, w: Float, h: Float) {
         val r = Rectangle(x, y, w, h)
         solids.add(r)

@@ -22,4 +22,13 @@ class Pedestrian {
 
     /** Seconds left standing still after arriving. */
     var dwell = 0f
+
+    /** Seconds left being thrown by a car. */
+    var knock = 0f
+
+    /** Seconds left lying on the ground after being hit. */
+    var down = 0f
+
+    var vx = 0f
+    var vy = 0f
 }

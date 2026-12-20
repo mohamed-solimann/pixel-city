@@ -13,12 +13,13 @@ import kotlin.math.hypot
  */
 class StuckTest(private val screen: GameScreen) {
 
+    // Grid driving turns only at an intersection, so each direction is held
+    // long enough to reach one: 3.6s at ~190px/s covers a 320px block.
     private val dirs = arrayOf(
-        floatArrayOf(1f, 0f),
-        floatArrayOf(-1f, 0f),
-        floatArrayOf(0f, 1f),
-        floatArrayOf(0f, -1f),
-        floatArrayOf(1f, 0.5f)
+        floatArrayOf(1f, 0f), floatArrayOf(1f, 0f),
+        floatArrayOf(0f, 1f), floatArrayOf(0f, 1f),
+        floatArrayOf(-1f, 0f), floatArrayOf(-1f, 0f),
+        floatArrayOf(0f, -1f), floatArrayOf(0f, -1f)
     )
     private var time = 0f
     private var seg = -1

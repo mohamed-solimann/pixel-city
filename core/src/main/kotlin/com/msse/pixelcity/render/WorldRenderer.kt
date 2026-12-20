@@ -196,6 +196,14 @@ class WorldRenderer(
         batch.draw(ui.shadow, car.x - sw / 2f, car.y - car.h / 2f + 4f, sw, sh)
 
         val rotation = MathUtils.radiansToDegrees * car.angle - 90f
+        if (car.police) {
+            val flash = ((System.currentTimeMillis() / 180L) % 2L) == 0L
+            batch.setColor(if (flash) Color(0.95f, 0.25f, 0.25f, 1f) else Color(0.25f, 0.45f, 1f, 1f))
+            val bx = car.x - 6f
+            val by = car.y + car.h / 2f - 3f
+            batch.draw(ui.pixel, bx, by, 12f, 4f)
+            batch.setColor(Color.WHITE)
+        }
         batch.draw(
             atlas.region(car.sprite),
             car.x - car.w / 2f, car.y - car.h / 2f,

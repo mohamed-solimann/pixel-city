@@ -15,6 +15,7 @@ import com.msse.pixelcity.entities.Car
 import com.msse.pixelcity.entities.Dir
 import com.msse.pixelcity.entities.Player
 import com.msse.pixelcity.input.Controls
+import com.msse.pixelcity.input.ChaseDriver
 import com.msse.pixelcity.input.DemoDriver
 import com.msse.pixelcity.input.StuckTest
 import com.msse.pixelcity.render.CameraRig
@@ -29,6 +30,7 @@ import com.msse.pixelcity.world.GridDrive
 import com.msse.pixelcity.world.Prop
 import com.msse.pixelcity.world.CityMap
 import com.msse.pixelcity.world.PedestrianSystem
+import com.msse.pixelcity.world.Police
 import com.msse.pixelcity.world.Signals
 import com.msse.pixelcity.world.TrafficSystem
 import kotlin.math.abs
@@ -57,9 +59,12 @@ class GameScreen(
     private lateinit var traffic: TrafficSystem
     private lateinit var peds: PedestrianSystem
     private var stuckTest: StuckTest? = null
+    private var chaseDemo: ChaseDriver? = null
 
     private val player = Player()
     private val grid = GridDrive(map)
+    private lateinit var police: Police
+    private val allCars = ArrayList<Car>()
     val debris = ArrayList<FloatArray>()
     private val cam = OrthographicCamera()
     private val hudCam = OrthographicCamera()
@@ -97,12 +102,16 @@ class GameScreen(
         traffic = TrafficSystem(map, signals)
         traffic.spawn(atlas, GameConfig.CAR_COUNT)
 
+        police = Police(map, grid)
         peds = PedestrianSystem(map, signals, GameConfig.SEED + 3)
         peds.spawn(56)
         traffic.pedestrians = peds.people
 
         world = WorldRenderer(map, atlas, signals, ui)
-        world.cars = traffic.cars
+        allCars.clear()
+        allCars.addAll(traffic.cars)
+        allCars.addAll(police.cars)
+        world.cars = allCars
         world.pedestrians = peds.people
         world.impacts = traffic.impacts
         world.debris = debris
@@ -124,6 +133,10 @@ class GameScreen(
         if (demoMode) {
             demo = DemoDriver(this)
             parkDemoCar()
+        }
+        if (System.getenv("PIXELCITY_CHASE") != null) {
+            beginChaseDemo()
+            chaseDemo = ChaseDriver(this)
         }
         if (System.getenv("PIXELCITY_STUCK") != null) {
             beginStuckRepro()
@@ -167,6 +180,35 @@ class GameScreen(
     fun playerCar(): Car? = myCar
 
     fun testCar(): Car? = myCar
+
+    /**
+     * The GTA-2 demo: the player drives along a lane with people in the road,
+     * knocks them over, and the police come after the heat rises.
+     */
+    private fun beginChaseDemo() {
+        val mine = traffic.cars.firstOrNull() ?: return
+        val laneY = map.nodeCenterY(5) - 16f
+        mine.driver = true
+        mine.dir = Dir.E
+        mine.angle = Dir.E.angle
+        mine.x = map.nodeCenterX(4) + 40f
+        mine.y = laneY
+        mine.speed = 0f
+        myCar = mine
+        driving = true
+        rig.snapTo(mine.x, mine.y)
+        // people standing in the lane ahead
+        var k = 0
+        for (person in peds.people) {
+            if (k >= 3) break
+            person.x = mine.x + 140f + k * 70f
+            person.y = laneY + (k - 1) * 10f
+            person.hasTarget = false
+            person.dwell = 30f
+            k++
+        }
+        println("CHASE demo car=(" + mine.x + "," + mine.y + ") lane=" + laneY)
+    }
 
     /**
      * His exact pose from the report: the player's car diagonal on a crossing,
@@ -226,10 +268,13 @@ class GameScreen(
         controls.poll()
         demo?.update(dt)
         stuckTest?.update(dt)
+        chaseDemo?.update(dt)
 
         signals.update(dt)
         traffic.update(dt)
         peds.update(dt)
+        police.update(dt, player.x, player.y, atlas)
+        if (driving) checkPoliceContact()
 
         if (controls.buttonTapped) {
             controls.buttonTapped = false
@@ -296,6 +341,22 @@ class GameScreen(
         font.data.setScale(l.unit / 900f * 1.6f)
         font.color = Color(0.97f, 0.96f, 1f, 0.95f)
         font.draw(batch, label, hudCam.viewportWidth - l.unit * 0.26f, hudCam.viewportHeight - l.unit * 0.06f)
+
+        // wanted level: one red square per star, in the spirit of GTA 2
+        val stars = police.level
+        if (stars > 0) {
+            val size = l.unit * 0.022f
+            for (k in 0 until stars) {
+                batch.setColor(0.95f, 0.28f, 0.25f, 0.95f)
+                batch.draw(
+                    ui.pixel,
+                    hudCam.viewportWidth - l.unit * 0.26f - (k + 1) * (size * 1.8f),
+                    hudCam.viewportHeight - l.unit * 0.115f,
+                    size, size
+                )
+            }
+            batch.setColor(Color.WHITE)
+        }
 
         // mute toggle
         batch.setColor(if (audio.muted) Color(0.85f, 0.35f, 0.35f, 0.9f) else Color(0.2f, 0.22f, 0.3f, 0.85f))
@@ -484,6 +545,18 @@ class GameScreen(
         println("FAILSAFE reposition (" + car.x + "," + car.y + ") dir=" + car.dir)
     }
 
+    /** A police car touching the player's car is a hit: both bounce, heat rises. */
+    private fun checkPoliceContact() {
+        val car = myCar ?: return
+        for (p in police.cars) {
+            if (abs(p.x - car.x) > 34f || abs(p.y - car.y) > 30f) continue
+            if (abs(car.speed) < 40f) continue
+            crashInto(car, p)
+            police.addHeat(0.05f)
+            break
+        }
+    }
+
     /** A crash, not a wall: the struck car is knocked on, the player bounces back. */
     private fun crashInto(car: Car, other: Car) {
         val dx = other.x - car.x
@@ -500,6 +573,7 @@ class GameScreen(
         traffic.impacts.add(TrafficSystem.Impact((car.x + other.x) / 2f, (car.y + other.y) / 2f, 0.5f))
         shake = max(shake, 0.35f)
         audio.impact()
+        if (!other.police) police.addHeat(0.12f)
     }
 
     /** Knocks over anyone the car runs into; people nearby scatter. */
@@ -510,6 +584,7 @@ class GameScreen(
                 peds.hit(person, car.dir.dx, car.dir.dy, abs(car.speed))
                 traffic.impacts.add(TrafficSystem.Impact(person.x, person.y, 0.4f))
                 peds.fleeFrom(person.x, person.y, 140f)
+                police.addHeat(0.3f)
                 shake = max(shake, 0.22f)
                 audio.impact()
                 car.speed *= 0.85f
@@ -536,6 +611,7 @@ class GameScreen(
             map.props.remove(prop)
             if (prop.signalI >= 0) signals.breakLight(prop.signalI, prop.signalJ)
             debris.add(floatArrayOf(r.x + r.width / 2f, r.y + r.height / 2f, (prop.sprite.length % 3).toFloat()))
+            police.addHeat(0.2f)
             shake = max(shake, 0.25f)
             audio.impact()
             broke = true

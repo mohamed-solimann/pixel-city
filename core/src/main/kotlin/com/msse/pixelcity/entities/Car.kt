@@ -25,6 +25,9 @@ class Car(var sprite: String, var w: Float, var h: Float) {
     /** Seconds left of a crash pause: the car is stopped and shaking off the hit. */
     var bump = 0f
 
+    /** A police car: drawn with a flashing light bar. */
+    var police = false
+
     /** Heading change queued at the next intersection, in radians. */
     var turn = 0f
 }

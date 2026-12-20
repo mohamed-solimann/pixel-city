@@ -20,6 +20,7 @@ class Atlas : Disposable {
     private lateinit var playerTexture: Texture
     private lateinit var peopleTexture: Texture
     private lateinit var propsTexture: Texture
+    private lateinit var buildingsTexture: Texture
     private val regions = ObjectMap<String, TextureRegion>()
     private val sizes = ObjectMap<String, FloatArray>()
 
@@ -54,6 +55,13 @@ class Atlas : Disposable {
             regions.put(child.name, TextureRegion(propsTexture, a[0], a[1], a[2], a[3]))
             sizes.put(child.name, floatArrayOf(a[2].toFloat(), a[3].toFloat()))
         }
+        buildingsTexture = Texture(Gdx.files.internal("buildings.png"))
+        buildingsTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        JsonReader().parse(Gdx.files.internal("buildings.json")).get("rects").forEach { child ->
+            val a = child.asIntArray()
+            regions.put(child.name, TextureRegion(buildingsTexture, a[0], a[1], a[2], a[3]))
+            sizes.put(child.name, floatArrayOf(a[2].toFloat(), a[3].toFloat()))
+        }
         Gdx.app.log("Atlas", "loaded ${regions.size} sprites")
     }
 
@@ -70,5 +78,6 @@ class Atlas : Disposable {
         if (this::playerTexture.isInitialized) playerTexture.dispose()
         if (this::peopleTexture.isInitialized) peopleTexture.dispose()
         if (this::propsTexture.isInitialized) propsTexture.dispose()
+        if (this::buildingsTexture.isInitialized) buildingsTexture.dispose()
     }
 }

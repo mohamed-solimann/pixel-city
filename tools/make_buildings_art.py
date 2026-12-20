@@ -40,9 +40,9 @@ AWNING_A = (204, 74, 70, 255)
 AWNING_B = (242, 236, 224, 255)
 
 
-SIDE = 18         # width of the visible side face
-ROOF = 20         # roof thickness on the front
-GROUND = 8        # ground shadow strip
+
+WALL = 17         # the street-side wall strip, seen almost edge on
+EDGE = 4          # roof edge band
 
 
 class Canvas:
@@ -54,11 +54,6 @@ class Canvas:
         if 0 <= x < self.w and 0 <= y < self.h:
             self.px[y][x] = c
 
-    def get(self, x, y):
-        if 0 <= x < self.w and 0 <= y < self.h:
-            return self.px[y][x]
-        return (0, 0, 0, 0)
-
     def rect(self, x, y, w, h, c):
         for yy in range(int(y), int(y + h)):
             for xx in range(int(x), int(x + w)):
@@ -66,6 +61,9 @@ class Canvas:
 
     def hline(self, x, y, w, c):
         self.rect(x, y, w, 1, c)
+
+    def vline(self, x, y, h, c):
+        self.rect(x, y, 1, h, c)
 
 
 def noise(x, y, seed=0):
@@ -84,236 +82,177 @@ def mix(a, b, t):
             int(a[2] + (b[2] - a[2]) * t), 255)
 
 
-def texture(c, x, y, w, h, base, alt, seed, strength=0.12):
+def texture(c, x, y, w, h, base, alt, seed, strength=0.1):
     for yy in range(int(y), int(y + h)):
         for xx in range(int(x), int(x + w)):
             if noise(xx, yy, seed) > 1.0 - strength:
                 c.set(xx, yy, alt)
 
 
-def plaster(c, x, y, w, h, pal, seed):
-    """Wall with a warm sunlit top, a cool shadow low down and grain."""
-    c.rect(x, y, w, h, pal["wall"])
-    texture(c, x, y, w, h, pal["wall"], mix(pal["wall"], pal["wall_dark"], 0.45), seed, 0.05)
-    # sun catches the upper third
+def drop_shadow(c, x, y, w, h, depth=3):
+    """A top-down object casts its shadow down and to the right."""
+    c.rect(x + 2, y + h, w, depth, (92, 96, 96, 255))
+    c.rect(x + w, y + 2, depth, h, (92, 96, 96, 255))
+
+
+def pitched_roof(c, x, y, w, h, pal, seed):
+    ridge = y + int(h * 0.46)
+    # upper slope catches the sun, lower slope falls away
+    c.rect(x, y, w, h, pal["roof_top"])
+    texture(c, x, y, w, h, pal["roof_top"], pal["roof"], seed, 0.14)
+    c.rect(x, ridge, w, h - (ridge - y), shade(pal["roof"], 0.82))
+    texture(c, x, ridge, w, h - (ridge - y), pal["roof"], shade(pal["roof"], 0.9), seed + 3, 0.12)
+    # tile rows with staggered joints
+    for row in range(y + 4, y + h, 5):
+        base = pal["roof_top"] if row < ridge else shade(pal["roof"], 0.82)
+        c.hline(x, row, w, shade(base, 0.84))
+        c.hline(x, row + 1, w, mix(base, (255, 250, 240, 255), 0.10))
+        offset = (row // 5) % 2 * 4
+        for col in range(x + offset, x + w, 8):
+            c.vline(col, row - 4, 4, shade(base, 0.86))
+    # ridge cap
+    c.hline(x, ridge - 1, w, mix(pal["roof_top"], (255, 248, 232, 255), 0.4))
+    c.hline(x, ridge, w, shade(pal["roof"], 0.72))
+    # eaves: light on the top edge, shadow on the bottom
+    c.hline(x, y, w, mix(pal["roof_top"], (255, 250, 235, 255), 0.25))
+    c.hline(x, y + h - 1, w, shade(pal["roof"], 0.62))
+    # parapet shadow falling inwards from the sun side
     for i in range(3):
-        c.hline(x, y + i, w, mix(pal["wall"], (255, 250, 235, 255), 0.16 - i * 0.05))
-    # grime and shadow towards the ground
-    for i in range(5):
-        c.hline(x, y + h - 1 - i, w, shade(pal["wall"], 0.93 - i * 0.015))
+        c.hline(x, y + i, w, mix(pal["roof_top"], (40, 40, 44, 255), 0.18 - i * 0.05))
+    c.rect(x + w - 3, y, 3, h, mix(pal["roof_top"], (40, 40, 44, 255), 0.12))
 
 
-def cast_shadow(c, x, y, w, h):
-    """A soft shadow falling down and to the right, stepped like pixel art."""
-    for i in range(GROUND):
-        inset = i // 2
-        col = shade(SHADOW, 0.75 + 0.05 * i)
-        c.rect(x + 3 + inset, y + h - GROUND + i, w - 2 - inset * 2, 1, col)
-    c.rect(x + w - 5, y + 10, 5, h - GROUND - 10, shade(SHADOW, 0.9))
-    c.rect(x + w - 3, y + 12, 3, h - GROUND - 12, shade(SHADOW, 0.75))
+def flat_roof(c, x, y, w, h, pal, seed):
+    c.rect(x, y, w, h, mix(pal["roof"], (168, 164, 158, 255), 0.55))
+    texture(c, x, y, w, h, mix(pal["roof"], (168, 164, 158, 255), 0.55),
+            mix(pal["roof"], (140, 138, 134, 255), 0.5), seed, 0.12)
+    # parapet: bright on the sun side, dark on the far side
+    c.rect(x, y, w, EDGE, mix(pal["roof"], (255, 248, 232, 255), 0.28))
+    c.rect(x, y + h - EDGE, w, EDGE, shade(pal["roof"], 0.62))
+    c.rect(x, y, EDGE, h, mix(pal["roof"], (255, 248, 232, 255), 0.18))
+    c.rect(x + w - EDGE, y, EDGE, h, shade(pal["roof"], 0.7))
+    # inner shadow from the parapet
+    c.hline(x + EDGE, y + EDGE, w - EDGE * 2, shade(pal["roof"], 0.8))
+    c.vline(x + w - EDGE - 1, y + EDGE, h - EDGE * 2, shade(pal["roof"], 0.82))
 
 
-def window(c, x, y, w, h, pal, shutters=False, box=False):
-    """Recessed window: shadow lip, frame, three-tone glass, sill, optional extras."""
-    c.rect(x - 1, y - 1, w + 2, h + 2, shade(pal["wall_dark"], 0.72))   # recess
-    c.rect(x, y + 1, w, h - 1, FRAME)
-    c.rect(x + 2, y + 3, w - 4, h - 4, GLASS_DARK)
-    c.rect(x + 2, y + 3, w - 4, h - 7, GLASS)
-    # diagonal reflection
-    for i in range(min(w - 6, h - 8)):
-        c.set(x + 3 + i, y + 4 + i, GLASS_LIGHT)
-    c.rect(x + w // 2 - 1, y + 3, 2, h - 4, FRAME)
-    c.hline(x + 2, y + h // 2, w - 4, FRAME)
-    # sill with a shadow under it
-    c.rect(x - 2, y + h, w + 4, 2, (214, 206, 192, 255))
-    c.hline(x - 2, y + h + 2, w + 4, shade(pal["wall_dark"], 0.8))
-    if shutters:
-        for side in (0, 1):
-            sx = x - 6 if side == 0 else x + w + 1
-            c.rect(sx, y + 1, 5, h - 1, pal["shutter"])
-            for k in range(2, h - 2, 3):
-                c.hline(sx, y + k, 5, shade(pal["shutter"], 0.82))
-    if box:
-        c.rect(x - 1, y + h + 2, w + 2, 4, (150, 96, 62, 255))
-        c.rect(x - 1, y + h + 2, w + 2, 1, (186, 126, 84, 255))
-        for k in range(x, x + w, 4):
-            c.set(k + 1, y + h + 3, (92, 140, 74, 255))
-            c.set(k + 2, y + h + 4, (212, 96, 110, 255))
+def water_tank(c, x, y):
+    drop_shadow(c, x, y, 14, 12, 2)
+    c.rect(x, y + 1, 14, 10, (150, 154, 158, 255))
+    c.rect(x + 1, y, 12, 12, (176, 180, 184, 255))
+    c.rect(x + 2, y + 1, 10, 4, (206, 210, 214, 255))
+    c.rect(x + 2, y + 9, 10, 2, (140, 144, 148, 255))
+    c.vline(x + 7, y + 1, 10, (160, 164, 168, 255))
 
 
-def door(c, x, y, w, h, pal):
-    c.rect(x - 1, y - 1, w + 2, h + 1, shade(pal["wall_dark"], 0.7))
-    c.rect(x, y, w, h, DOOR)
-    c.rect(x + 1, y + 1, w - 2, 2, (172, 120, 80, 255))
-    c.rect(x + 2, y + 5, w - 4, h // 3 - 2, DOOR_DARK)
-    c.rect(x + 2, y + h // 2 + 3, w - 4, h // 3 - 2, DOOR_DARK)
-    c.rect(x + w - 4, y + h // 2 - 1, 2, 2, (246, 214, 120, 255))
-    c.rect(x - 3, y + h, w + 6, 3, (206, 198, 184, 255))
-    c.hline(x - 3, y + h + 3, w + 6, (150, 142, 128, 255))
+def ac_unit(c, x, y, w=12, h=9):
+    drop_shadow(c, x, y, w, h, 2)
+    c.rect(x, y, w, h, (162, 166, 170, 255))
+    c.rect(x + 1, y + 1, w - 2, h - 2, (198, 202, 206, 255))
+    for k in range(2, h - 2, 2):
+        c.hline(x + 2, y + k, w - 4, (168, 172, 176, 255))
+    c.rect(x + 1, y + 1, 2, 2, (222, 226, 230, 255))
 
 
-def roof(c, x, y, w, h, pal, seed, style):
-    """Roof with real thickness, an overhang, tiles and rooftop clutter."""
-    top_h = 11
-    # the slab, lifted at the back for depth
-    for i in range(w + 8):
-        lift = int(6 * (1.0 - i / max(1, w + 7)))
-        c.rect(x - 4 + i, y + lift, 1, top_h + 2 - lift, pal["roof_top"])
-    texture(c, x - 4, y, w + 8, top_h + 2, pal["roof_top"], pal["roof"], seed, 0.18)
-    if style == "pitched":
-        for row in range(y + 2, y + top_h + 2, 4):
-            c.hline(x - 4, row, w + 8, shade(pal["roof_top"], 0.9))
-        for col in range(x - 2, x + w + 4, 6):
-            for row in range(y + 1, y + top_h + 1):
-                c.set(col + (row // 4) % 2 * 3, row, shade(pal["roof_top"], 0.84))
-    # ridge highlight along the back edge
-    c.hline(x - 4, y, w + 8, mix(pal["roof_top"], (255, 250, 240, 255), 0.35))
-    # fascia: the visible thickness of the roof
-    c.rect(x - 4, y + top_h + 2, w + 8, h - top_h - 2, pal["roof"])
-    c.hline(x - 4, y + top_h + 2, w + 8, pal["roof_edge"])
-    c.hline(x - 4, y + h - 2, w + 8, shade(pal["roof_edge"], 0.85))
-    c.hline(x - 4, y + h - 1, w + 8, shade(pal["roof_edge"], 0.7))
-    if style == "pitched":
-        for row in range(y + top_h + 4, y + h - 3, 4):
-            c.hline(x - 3, row, w + 6, shade(pal["roof_edge"], 0.9))
-        # chimney with its own shadow
-        cx = x + w - 26
-        c.rect(cx, y - 2, 10, 9, (150, 96, 84, 255))
-        c.rect(cx + 1, y - 1, 8, 7, (176, 116, 100, 255))
-        c.rect(cx - 1, y - 3, 12, 3, (120, 74, 64, 255))
+def skylight(c, x, y, w=14, h=10):
+    drop_shadow(c, x, y, w, h, 2)
+    c.rect(x, y, w, h, (120, 124, 128, 255))
+    c.rect(x + 1, y + 1, w - 2, h - 2, GLASS_DARK)
+    c.rect(x + 1, y + 1, w - 2, h - 4, GLASS)
+    for i in range(min(w - 4, h - 5)):
+        c.set(x + 2 + i, y + 2 + i, GLASS_LIGHT)
+
+
+def stair_hut(c, x, y, w=22, h=16):
+    drop_shadow(c, x, y, w, h, 3)
+    c.rect(x, y, w, h, (176, 172, 164, 255))
+    c.rect(x + 1, y + 1, w - 2, h - 2, (198, 194, 186, 255))
+    c.hline(x + 1, y + 1, w - 2, (218, 214, 206, 255))
+    c.rect(x + w // 2 - 4, y + h - 6, 8, 5, (128, 122, 112, 255))
+    c.hline(x + w // 2 - 4, y + h - 6, 8, (104, 98, 90, 255))
+
+
+def planter(c, x, y, w=16, h=8):
+    drop_shadow(c, x, y, w, h, 2)
+    c.rect(x, y, w, h, (146, 108, 76, 255))
+    c.rect(x + 1, y + 1, w - 2, h - 2, (176, 132, 92, 255))
+    for k in range(2, w - 2, 4):
+        c.rect(x + k, y + 2, 3, 4, (96, 148, 84, 255))
+        c.set(x + k + 1, y + 1, (128, 178, 104, 255))
+
+
+def wall_strip(c, x, y, w, h, pal, style, seed):
+    """The street-side wall, seen almost edge on: shadowed, with a door."""
+    c.rect(x, y, w, h, shade(pal["wall"], 0.78))
+    texture(c, x, y, w, h, shade(pal["wall"], 0.78), shade(pal["wall_dark"], 0.82), seed, 0.08)
+    c.rect(x, y, w, 4, shade(pal["wall"], 0.52))
+    c.hline(x, y + 4, w, shade(pal["wall_dark"], 0.7))
+    c.rect(x, y + h - 3, w, 3, shade(pal["wall_dark"], 0.86))
+    if style == "shop":
+        # awning projecting over the pavement, seen from above
+        c.rect(x + 3, y - 6, w - 6, 7, AWNING_A)
+        for i in range(x + 3, x + w - 6, 8):
+            c.rect(i, y - 6, 4, 7, AWNING_B)
+        c.hline(x + 3, y - 6, w - 6, (250, 244, 230, 255))
+        c.rect(x + 3, y + 1, w - 6, 2, (120, 44, 40, 255))
+        # big display window
+        c.rect(x + 8, y + 4, w - 26, h - 8, (86, 92, 104, 255))
+        c.rect(x + 9, y + 5, w - 28, h - 10, GLASS_DARK)
+        c.rect(x + 9, y + 5, w - 28, 4, GLASS)
+        c.rect(x + w - 16, y + 3, 10, h - 6, DOOR)
+        c.hline(x + w - 16, y + 3, 10, (172, 120, 80, 255))
     else:
-        # flat roof: parapet, water tank on legs, AC unit, vent
-        c.rect(x + 3, y + 1, w + 2, 2, shade(pal["roof_top"], 0.85))
-        c.rect(x + 8, y - 1, 12, 6, (176, 180, 184, 255))
-        c.rect(x + 9, y, 10, 4, (206, 210, 214, 255))
-        c.rect(x + 9, y + 4, 10, 1, (140, 144, 148, 255))
-        c.rect(x + w - 24, y - 2, 8, 9, (150, 154, 158, 255))
-        c.rect(x + w - 23, y - 1, 6, 7, (196, 200, 204, 255))
-        for k in range(3):
-            c.hline(x + w - 22, y + k * 2, 4, (150, 154, 158, 255))
-    # roof shadow thrown down the wall
-    c.rect(x, y + h, w, 5, shade(pal["wall_dark"], 0.78))
-    c.hline(x, y + h + 5, w, shade(pal["wall_dark"], 0.88))
-
-
-def awning(c, x, y, w):
-    # sloped top, striped front with a scalloped edge, shadow underneath
-    for i in range(6):
-        c.rect(x, y + i, w, 1, mix(AWNING_B, AWNING_A, 0.15 + i * 0.12))
-    c.rect(x, y + 6, w, 5, AWNING_A)
-    for i in range(0, w, 10):
-        c.rect(x + i, y + 6, 5, 5, AWNING_B)
-    for i in range(0, w, 5):
-        c.rect(x + i, y + 11, 3, 2, AWNING_A if (i // 5) % 2 == 0 else AWNING_B)
-    c.rect(x, y + 13, w, 3, (128, 44, 40, 255))
+        c.rect(x + w // 2 - 6, y + 3, 11, h - 4, DOOR)
+        c.hline(x + w // 2 - 6, y + 3, 11, (172, 120, 80, 255))
+        c.rect(x + w // 2 - 5, y + h - 3, 9, 2, (150, 142, 128, 255))
+        for wx in (x + 8, x + w - 22):
+            c.rect(wx, y + 4, 13, h - 9, (96, 88, 80, 255))
+            c.rect(wx + 1, y + 5, 11, h - 11, GLASS_DARK)
+            c.rect(wx + 1, y + 5, 11, 3, GLASS)
+    # the wall throws a shadow onto the pavement
+    c.rect(x + 2, y + h, w - 2, 4, (88, 92, 92, 255))
+    c.hline(x + 4, y + h + 4, w - 6, (104, 108, 108, 255))
 
 
 def building(c, x, y, w, h, pal, style, seed):
-    cast_shadow(c, x, y, w, h)
+    wall_y = y + h - WALL
+    roof_h = h - WALL - 3
+    if style == "pitched":
+        pitched_roof(c, x, y, w, roof_h, pal, seed)
+        # chimney with its shadow
+        cx = x + w - 40
+        drop_shadow(c, cx, y + 10, 18, 16, 3)
+        c.rect(cx, y + 9, 18, 17, (146, 88, 78, 255))
+        c.rect(cx + 1, y + 10, 16, 15, (182, 116, 100, 255))
+        c.rect(cx + 2, y + 11, 14, 4, (204, 140, 122, 255))
+        c.rect(cx + 5, y + 15, 8, 8, (64, 48, 44, 255))
+        c.hline(cx, y + 9, 18, (120, 70, 62, 255))
+        ac_unit(c, x + 16, y + 18, 18, 13)
+        ac_unit(c, x + w - 62, y + h - 34, 16, 12)
+        for k in range(3):
+            vx = x + 14 + k * 17
+            vy = y + h - 18
+            c.rect(vx, vy, 4, 4, (150, 154, 158, 255))
+            c.rect(vx + 1, vy + 1, 2, 2, (110, 114, 118, 255))
+        if w > 100:
+            skylight(c, x + 40, y + h - 30, 16, 11)
+    else:
+        flat_roof(c, x, y, w, roof_h, pal, seed)
+        stair_hut(c, x + w - 34, y + 8)
+        water_tank(c, x + 14, y + 14)
+        ac_unit(c, x + 34, y + 16)
+        ac_unit(c, x + w - 44, y + roof_h - 26)
+        skylight(c, x + 16, y + roof_h - 28)
+        if style == "office":
+            ac_unit(c, x + w // 2 - 6, y + roof_h // 2, 14, 11)
+            skylight(c, x + w // 2 + 14, y + roof_h // 2 - 4)
+        if style == "apartment":
+            planter(c, x + 30, y + roof_h - 22, 18, 9)
+            planter(c, x + 52, y + roof_h - 22, 14, 9)
+        if w > 140:
+            water_tank(c, x + w - 58, y + roof_h - 24)
 
-    body_w = w - SIDE - 2
-    body_x = x
-    roof_h = ROOF
-    wall_y = y + roof_h + 4
-    wall_h = (y + h - GROUND) - wall_y
-
-    # ---- side face (darker, its own narrow windows)
-    c.rect(body_x + body_w, wall_y, SIDE, wall_h, pal["side"])
-    texture(c, body_x + body_w, wall_y, SIDE, wall_h, pal["side"], pal["wall_dark"], seed + 5, 0.16)
-    c.rect(body_x + body_w, wall_y, 1, wall_h, shade(pal["wall_dark"], 0.8))
-    for i in range(3):
-        c.hline(body_x + body_w, wall_y + i, SIDE, mix(pal["side"], (255, 250, 235, 255), 0.12 - i * 0.04))
-    var = 0
-    sy = wall_y + 9
-    while sy + 13 < y + h - GROUND - 4:
-        c.rect(body_x + body_w + 4, sy, 10, 13, shade(pal["side"], 0.66))
-        c.rect(body_x + body_w + 5, sy + 1, 8, 11, GLASS_DARK)
-        c.rect(body_x + body_w + 5, sy + 1, 8, 4, GLASS)
-        c.hline(body_x + body_w + 4, sy + 13, 10, shade(pal["side"], 0.85))
-        sy += 24
-        var += 1
-
-    # ---- front wall
-    plaster(c, body_x, wall_y, body_w, wall_h, pal, seed)
-    c.hline(body_x, wall_y, body_w, shade(pal["wall_dark"], 0.85))
-    c.rect(body_x, y + h - GROUND - 4, body_w, 4, pal["wall_dark"])     # plinth
-    c.hline(body_x, y + h - GROUND - 5, body_w, shade(pal["wall_dark"], 0.8))
-    # drainpipe
-    c.rect(body_x + 2, wall_y, 3, wall_h - 4, shade(pal["wall_dark"], 0.86))
-    c.rect(body_x + 2, wall_y, 1, wall_h - 4, shade(pal["wall_dark"], 0.95))
-
-    roof(c, body_x, y, body_w + SIDE, roof_h, pal, seed, style)
-
-    if style == "shop":
-        c.rect(body_x + 4, wall_y + 3, body_w - 8, 9, (52, 54, 70, 255))
-        c.rect(body_x + 5, wall_y + 4, body_w - 10, 7, (86, 90, 112, 255))
-        for i in range(body_x + 8, body_x + body_w - 12, 8):
-            c.rect(i, wall_y + 6, 4, 3, (244, 226, 150, 255))
-            c.rect(i + 1, wall_y + 9, 2, 1, (200, 180, 120, 255))
-        awning(c, body_x + 2, wall_y + 13, body_w - 4)
-        wx = body_x + 7
-        wy = wall_y + 30
-        ww = body_w - 18
-        wh = wall_h - 36
-        c.rect(wx - 1, wy - 1, ww + 2, wh + 2, shade(pal["wall_dark"], 0.7))
-        c.rect(wx, wy, ww, wh, FRAME)
-        c.rect(wx + 2, wy + 2, ww - 4, wh - 4, GLASS_DARK)
-        c.rect(wx + 2, wy + 2, ww - 4, wh - 10, GLASS)
-        for i in range(min(ww - 8, wh - 12)):
-            c.set(wx + 4 + i, wy + 4 + i, GLASS_LIGHT)
-        c.rect(wx + ww // 2 - 1, wy + 2, 2, wh - 4, FRAME)
-        for k in range(2):
-            c.hline(wx + 3, wy + wh - 10 + k * 4, ww - 6, (206, 186, 150, 255))
-        door(c, body_x + body_w - 20, y + h - GROUND - 24, 14, 24, pal)
-        return
-
-    if style == "apartment":
-        cols = max(2, (body_w - 16) // 32)
-        rows = max(1, (wall_h - 18) // 26)
-        for r in range(rows):
-            for col in range(cols):
-                wx = body_x + 12 + col * ((body_w - 20) // cols)
-                wy = wall_y + 10 + r * 26
-                window(c, wx, wy, 17, 14, pal)
-                if r < rows - 1:
-                    # balcony rail
-                    c.rect(wx - 3, wy + 17, 23, 2, (176, 178, 182, 255))
-                    c.hline(wx - 3, wy + 16, 23, (208, 210, 214, 255))
-                    for k in range(0, 23, 4):
-                        c.set(wx - 3 + k, wy + 15, (160, 162, 166, 255))
-                    c.rect(wx + 1, wy + 14, 4, 3, (96, 148, 84, 255))
-                    c.rect(wx + 1, wy + 13, 3, 1, (128, 178, 104, 255))
-        door(c, body_x + body_w // 2 - 8, y + h - GROUND - 24, 15, 24, pal)
-        return
-
-    if style == "office":
-        cols = max(2, (body_w - 12) // 22)
-        rows = max(1, (wall_h - 14) // 20)
-        for r in range(rows):
-            for col in range(cols):
-                wx = body_x + 8 + col * ((body_w - 16) // cols)
-                wy = wall_y + 8 + r * 20
-                c.rect(wx - 1, wy - 1, 16, 14, shade(pal["wall_dark"], 0.72))
-                c.rect(wx, wy, 14, 12, GLASS_DARK)
-                c.rect(wx, wy, 14, 9, GLASS)
-                for i in range(9):
-                    c.set(wx + 1 + i, wy + 1 + i, GLASS_LIGHT)
-                c.hline(wx, wy + 12, 14, (214, 206, 192, 255))
-        door(c, body_x + body_w // 2 - 8, y + h - GROUND - 24, 15, 24, pal)
-        return
-
-    # plain house: two windows, shutters on the outer ones, flower boxes
-    slots = max(2, (body_w - 18) // 34)
-    rows = 2 if wall_h >= 62 else 1
-    door_x = body_x + body_w // 2 - 8
-    for r in range(rows):
-        for i in range(slots):
-            wx = body_x + 12 + i * ((body_w - 22) // slots)
-            if r == rows - 1 and wx + 17 > door_x - 6 and wx < door_x + 21:
-                continue
-            window(c, wx, wall_y + 12 + r * 24, 17, 14, pal,
-                   shutters=(i == 0 or i == slots - 1), box=(r == 0))
-    door(c, door_x, y + h - GROUND - 26, 15, 26, pal)
+    wall_strip(c, x, wall_y, w, WALL, pal, style, seed)
 
 
 LAYOUT = [

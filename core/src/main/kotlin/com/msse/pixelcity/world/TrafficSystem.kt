@@ -31,6 +31,9 @@ class TrafficSystem(
     private val rnd = Random(seed)
     val cars = ArrayList<Car>()
 
+    /** Pedestrians the cars must not drive through. */
+    var pedestrians: List<com.msse.pixelcity.entities.Pedestrian> = emptyList()
+
     /** Short-lived impact markers, drawn by the renderer. */
     class Impact(var x: Float, var y: Float, var life: Float)
     val impacts = ArrayList<Impact>()
@@ -184,6 +187,17 @@ class TrafficSystem(
             }
         }
 
+        // never drive through a person: brake for anyone in the lane ahead
+        for (person in pedestrians) {
+            val ax = person.x - c.x
+            val ay = person.y - c.y
+            val ahead = ax * d.dx + ay * d.dy
+            val side = abs(ax * d.dy - ay * d.dx)
+            if (ahead > 0 && ahead < 52f && side < 22f) {
+                target = min(target, max(0f, (ahead - 30f) * 2.2f))
+            }
+        }
+
         // follow distance
         for (other in cars) {
             if (other === c) continue
@@ -209,6 +223,12 @@ class TrafficSystem(
             nx = c.x + d.dx * c.speed * dt
             val diff = (ty + d.off) - c.y
             ny = c.y + diff * min(1f, 9f * dt)
+        }
+
+        // buildings, trees, poles and benches block cars too
+        if (map.blocked(nx, ny, c.w * 0.45f, c.h * 0.45f)) {
+            c.speed = 0f
+            return
         }
 
         // a move that would overlap is a crash: stop both cars, leave an impact

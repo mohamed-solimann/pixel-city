@@ -86,6 +86,7 @@ class GameScreen(
 
         peds = PedestrianSystem(map, signals, GameConfig.SEED + 3)
         peds.spawn(56)
+        traffic.pedestrians = peds.people
 
         world = WorldRenderer(map, atlas, signals, ui)
         world.cars = traffic.cars
@@ -233,6 +234,16 @@ class GameScreen(
         val ny = car.y + sin(car.angle) * car.speed * dt
         val hw = car.w * 0.42f
         val hh = car.h * 0.42f
+        var personAhead = false
+        for (person in peds.people) {
+            val ax = person.x - car.x
+            val ay = person.y - car.y
+            val ahead = ax * cos(car.angle) + ay * sin(car.angle)
+            val side = abs(ax * sin(car.angle) - ay * cos(car.angle))
+            if (ahead > 0 && ahead < 46f && side < 24f) personAhead = true
+        }
+        if (personAhead) car.speed = max(0f, car.speed - 420f * dt)
+
         val stuck = traffic.overlaps(car.x, car.y, car, 2f)
         val hitCar = !stuck && traffic.overlaps(nx, ny, car, 2f)
         if (map.blocked(nx, ny, hw, hh) || hitCar) {

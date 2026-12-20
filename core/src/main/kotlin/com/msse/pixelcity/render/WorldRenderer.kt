@@ -213,15 +213,15 @@ class WorldRenderer(
     }
 
     private fun drawPedestrian(batch: SpriteBatch, ped: Pedestrian) {
+        val archetype = ARCHETYPES[ped.archetype % ARCHETYPES.size]
         val name = when (ped.dir) {
-            "up" -> "pc_up_${ped.frame}"
-            "down" -> "pc_down_${ped.frame}"
-            else -> "pc_side_${ped.frame}"
+            "up" -> "pp_${archetype}_up_${ped.frame}"
+            "down" -> "pp_${archetype}_down_${ped.frame}"
+            else -> "pp_${archetype}_side_${ped.frame}"
         }
         val w = atlas.width(name)
         val h = atlas.height(name)
         batch.draw(ui.shadow, ped.x - 8f, ped.y - 3f, 16f, 6f)
-        batch.setColor(ped.tint)
         val region = atlas.region(name)
         if (ped.dir == "left") {
             batch.draw(region, ped.x + w / 2f, ped.y, -w, h)
@@ -252,6 +252,8 @@ class WorldRenderer(
     }
 
     companion object {
-        val CAR_HALF = 0.42f
+        val ARCHETYPES = arrayOf(
+            "man_blue", "woman_red", "man_green", "woman_hijab", "kid_purple", "old_beige"
+        )
     }
 }

@@ -196,7 +196,21 @@ class CityGenerator(
         }
     }
 
-    private fun place(sprite: String, x: Float, yTop: Float): Boolean {
+    /** Chooses a random variant of a prop kind (three tree shapes, two benches...). */
+    private fun pick(kind: String): String = when (kind) {
+        "tree" -> arrayOf("tree_a", "tree_b", "tree_c")[rnd.nextInt(3)]
+        "tree_small" -> arrayOf("tree_small_a", "tree_small_b")[rnd.nextInt(2)]
+        "bush" -> arrayOf("bush_a", "bush_b")[rnd.nextInt(2)]
+        "bench" -> arrayOf("bench_a", "bench_b")[rnd.nextInt(2)]
+        "bin" -> "bin_a"
+        "hydrant" -> "hydrant_a"
+        "planter" -> "planter_a"
+        "streetlight" -> "streetlight_a"
+        else -> kind
+    }
+
+    private fun place(kind: String, x: Float, yTop: Float): Boolean {
+        val sprite = pick(kind)
         val w = atlas.width(sprite)
         val h = atlas.height(sprite)
         val y = yTop - h
@@ -210,7 +224,8 @@ class CityGenerator(
     }
 
     /** Places decoration whose top edge is known; no collision box. */
-    private fun decorTop(sprite: String, x: Float, yTopUp: Float) {
+    private fun decorTop(kind: String, x: Float, yTopUp: Float) {
+        val sprite = pick(kind)
         val w = atlas.width(sprite)
         val h = atlas.height(sprite)
         val y = yTopUp - h

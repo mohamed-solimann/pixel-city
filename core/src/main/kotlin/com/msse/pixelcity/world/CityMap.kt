@@ -17,10 +17,13 @@ class Prop(
 )
 
 /**
- * The city grid: tile kinds, static props and building collision boxes.
+ * The city grid: tile kinds, static props and collision boxes.
  *
  * Coordinates are y-up world units. Tile rows are indexed from the top of the
  * map (ty = 0 is the northern edge), which keeps the layout code readable.
+ *
+ * Collision boxes are also bucketed into a coarse grid so walking and driving
+ * checks stay cheap with thousands of objects in the city.
  */
 class CityMap {
 
@@ -37,6 +40,10 @@ class CityMap {
 
     /** Solid small objects: trees, poles, benches, bins, hydrants. */
     val solids = ArrayList<Rectangle>()
+
+    private val cellSize = 64f
+    private val gridCols = (world / cellSize).toInt() + 1
+    private val buckets = Array(gridCols * gridCols) { ArrayList<Rectangle>(4) }
 
     fun isRoadCol(tx: Int) = tx % block == 4 || tx % block == 5
 
@@ -83,19 +90,66 @@ class CityMap {
 
     fun nodeCenterY(j: Int): Float = world - (j * block * tile + tile * (block / 2)).toFloat()
 
+    // ---------------------------------------------------------------- collision
+
+    private fun bucket(x: Float, y: Float): ArrayList<Rectangle> {
+        val cx = (x / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val cy = (y / cellSize).toInt().coerceIn(0, gridCols - 1)
+        return buckets[cy * gridCols + cx]
+    }
+
+    private fun insert(r: Rectangle) {
+        val x0 = (r.x / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val x1 = ((r.x + r.width) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y0 = (r.y / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y1 = ((r.y + r.height) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        for (cy in y0..y1) {
+            for (cx in x0..x1) {
+                buckets[cy * gridCols + cx].add(r)
+            }
+        }
+    }
+
     /** True when a walking player can stand on this point. */
     fun walkable(x: Float, y: Float): Boolean {
-        for (b in buildings) {
+        val bucket = bucket(x, y)
+        for (i in bucket.indices) {
+            val b = bucket[i]
             if (x > b.x - 4 && x < b.x + b.width + 4 && y > b.y - 2 && y < b.y + b.height + 4) return false
-        }
-        for (s in solids) {
-            if (x > s.x - 3 && x < s.x + s.width + 3 && y > s.y - 2 && y < s.y + s.height + 3) return false
         }
         return true
     }
 
+    /** True when a body of the given half size would hit a building or a solid. */
+    fun blocked(x: Float, y: Float, halfW: Float, halfH: Float): Boolean {
+        val x0 = ((x - halfW) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val x1 = ((x + halfW) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y0 = ((y - halfH) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y1 = ((y + halfH) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        for (cy in y0..y1) {
+            for (cx in x0..x1) {
+                val bucket = buckets[cy * gridCols + cx]
+                for (i in bucket.indices) {
+                    val b = bucket[i]
+                    if (x + halfW > b.x && x - halfW < b.x + b.width &&
+                        y + halfH > b.y && y - halfH < b.y + b.height
+                    ) return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun addBuilding(x: Float, y: Float, w: Float, h: Float) {
+        val r = Rectangle(x, y, w, h)
+        buildings.add(r)
+        insert(r)
+    }
+
     fun addSolid(x: Float, y: Float, w: Float, h: Float) {
-        solids.add(Rectangle(x, y, w, h))
+        val r = Rectangle(x, y, w, h)
+        solids.add(r)
+        insert(r)
     }
 
     /** True when any part of the given rectangle lies on a road tile. */
@@ -112,19 +166,5 @@ class CityMap {
             }
         }
         return false
-    }
-
-    /** True when a car body of the given half size would hit a building. */
-    fun blocked(x: Float, y: Float, halfW: Float, halfH: Float): Boolean {
-        for (b in buildings) {
-            if (x + halfW > b.x && x - halfW < b.x + b.width &&
-                y + halfH > b.y && y - halfH < b.y + b.height
-            ) return true
-        }
-        return false
-    }
-
-    fun addBuilding(x: Float, y: Float, w: Float, h: Float) {
-        buildings.add(Rectangle(x, y, w, h))
     }
 }

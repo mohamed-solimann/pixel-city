@@ -1,0 +1,336 @@
+{
+ "rects": {
+  "pp_man_blue_down_0": [
+   0,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_down_1": [
+   20,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_down_2": [
+   40,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_up_0": [
+   60,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_up_1": [
+   80,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_up_2": [
+   100,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_side_0": [
+   120,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_side_1": [
+   140,
+   0,
+   20,
+   30
+  ],
+  "pp_man_blue_side_2": [
+   160,
+   0,
+   20,
+   30
+  ],
+  "pp_woman_red_down_0": [
+   0,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_down_1": [
+   20,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_down_2": [
+   40,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_up_0": [
+   60,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_up_1": [
+   80,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_up_2": [
+   100,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_side_0": [
+   120,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_side_1": [
+   140,
+   30,
+   20,
+   30
+  ],
+  "pp_woman_red_side_2": [
+   160,
+   30,
+   20,
+   30
+  ],
+  "pp_man_green_down_0": [
+   0,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_down_1": [
+   20,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_down_2": [
+   40,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_up_0": [
+   60,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_up_1": [
+   80,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_up_2": [
+   100,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_side_0": [
+   120,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_side_1": [
+   140,
+   60,
+   20,
+   30
+  ],
+  "pp_man_green_side_2": [
+   160,
+   60,
+   20,
+   30
+  ],
+  "pp_woman_hijab_down_0": [
+   0,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_down_1": [
+   20,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_down_2": [
+   40,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_up_0": [
+   60,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_up_1": [
+   80,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_up_2": [
+   100,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_side_0": [
+   120,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_side_1": [
+   140,
+   90,
+   20,
+   30
+  ],
+  "pp_woman_hijab_side_2": [
+   160,
+   90,
+   20,
+   30
+  ],
+  "pp_kid_purple_down_0": [
+   0,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_down_1": [
+   20,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_down_2": [
+   40,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_up_0": [
+   60,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_up_1": [
+   80,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_up_2": [
+   100,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_side_0": [
+   120,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_side_1": [
+   140,
+   120,
+   20,
+   30
+  ],
+  "pp_kid_purple_side_2": [
+   160,
+   120,
+   20,
+   30
+  ],
+  "pp_old_beige_down_0": [
+   0,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_down_1": [
+   20,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_down_2": [
+   40,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_up_0": [
+   60,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_up_1": [
+   80,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_up_2": [
+   100,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_side_0": [
+   120,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_side_1": [
+   140,
+   150,
+   20,
+   30
+  ],
+  "pp_old_beige_side_2": [
+   160,
+   150,
+   20,
+   30
+  ]
+ },
+ "archetypes": [
+  "man_blue",
+  "woman_red",
+  "man_green",
+  "woman_hijab",
+  "kid_purple",
+  "old_beige"
+ ]
+}

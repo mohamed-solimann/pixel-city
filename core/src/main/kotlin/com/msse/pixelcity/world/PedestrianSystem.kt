@@ -1,43 +1,49 @@
 package com.msse.pixelcity.world
 
-import com.badlogic.gdx.graphics.Color
 import com.msse.pixelcity.entities.Pedestrian
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
- * Pedestrians walking the pavement ring of each block. They keep to the
- * pavement, turn at corners, and only step onto a crossing when the cars on
- * that road have a red light.
+ * People walking the pavements.
+ *
+ * Every pedestrian has a destination: a pavement tile somewhere in the city.
+ * They walk the pavement ring toward it, crossing a road only when the cars on
+ * that road have a red light, and when they arrive they stand there for a few
+ * seconds before choosing somewhere else to go. So each person is travelling
+ * from one place to another, not wandering.
  */
 class PedestrianSystem(private val map: CityMap, private val signals: Signals, seed: Long) {
 
     private val rnd = Random(seed)
     val people = ArrayList<Pedestrian>()
 
-    private val tints = arrayOf(
-        Color(0.92f, 0.42f, 0.38f, 1f),
-        Color(0.35f, 0.72f, 0.45f, 1f),
-        Color(0.95f, 0.78f, 0.35f, 1f),
-        Color(0.62f, 0.45f, 0.85f, 1f),
-        Color(0.40f, 0.80f, 0.85f, 1f),
-        Color(1f, 1f, 1f, 1f)
-    )
+    private val pavement = ArrayList<IntArray>()
 
     fun spawn(count: Int) {
+        collectPavement()
+        if (pavement.isEmpty()) return
         var guard = 0
         while (people.size < count && guard++ < count * 40) {
-            val tx = rnd.nextInt(map.tiles)
-            val ty = rnd.nextInt(map.tiles)
-            if (!isPavement(tx, ty)) continue
+            val tile = pavement[rnd.nextInt(pavement.size)]
             val p = Pedestrian()
-            p.x = centerX(tx)
-            p.y = centerY(ty)
-            p.speed = 24f + rnd.nextFloat() * 16f
-            p.tint = tints[rnd.nextInt(tints.size)]
+            p.x = centerX(tile[0])
+            p.y = centerY(tile[1])
+            p.speed = 26f + rnd.nextFloat() * 16f
+            p.archetype = rnd.nextInt(6)
             people.add(p)
-            pickTarget(p)
+            chooseDestination(p)
+        }
+    }
+
+    private fun collectPavement() {
+        if (pavement.isNotEmpty()) return
+        for (ty in 0 until map.tiles) {
+            for (tx in 0 until map.tiles) {
+                val name = map.spriteAt(tx, ty) ?: continue
+                if (name.startsWith("walk")) pavement.add(intArrayOf(tx, ty))
+            }
         }
     }
 
@@ -57,28 +63,56 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
     private fun centerX(tx: Int) = tx * map.tile + map.tile / 2f
     private fun centerY(ty: Int) = map.world - (ty * map.tile + map.tile / 2f)
 
-    private fun pickTarget(p: Pedestrian) {
+    private fun chooseDestination(p: Pedestrian) {
+        var best = 0
+        repeat(30) {
+            val t = pavement[rnd.nextInt(pavement.size)]
+            val wx = centerX(t[0])
+            val wy = centerY(t[1])
+            val d = hypot(wx - p.x, wy - p.y)
+            if (d > 220f && d < 1400f) {
+                p.destX = wx
+                p.destY = wy
+                p.hasTarget = false
+                return
+            }
+            best++
+        }
+        val t = pavement[rnd.nextInt(pavement.size)]
+        p.destX = centerX(t[0])
+        p.destY = centerY(t[1])
+        p.hasTarget = false
+    }
+
+    /** Picks the next tile to walk to, heading toward the destination. */
+    private fun stepTowardDestination(p: Pedestrian): Boolean {
         val tx = tileOfX(p.x)
         val ty = tileOfY(p.y)
-        val options = ArrayList<IntArray>()
         val dirs = arrayOf(
             intArrayOf(0, -1), intArrayOf(0, 1), intArrayOf(-1, 0), intArrayOf(1, 0)
         )
+        var bestScore = Float.MAX_VALUE
+        var bestDx = 0
+        var bestDy = 0
+        var found = false
         for (d in dirs) {
             val nx = tx + d[0]
             val ny = ty + d[1]
-            if (isPavement(nx, ny)) options.add(d)
-            else if (isCrossing(nx, ny) && canCross(tx, ty, d[0], d[1])) options.add(d)
+            val walkable = isPavement(nx, ny) || (isCrossing(nx, ny) && canCross(tx, ty, d[0], d[1]))
+            if (!walkable) continue
+            val score = hypot(centerX(nx) - p.destX, centerY(ny) - p.destY) + rnd.nextFloat() * 30f
+            if (score < bestScore) {
+                bestScore = score
+                bestDx = d[0]
+                bestDy = d[1]
+                found = true
+            }
         }
-        if (options.isEmpty()) {
-            p.wait = 0.6f
-            p.hasTarget = false
-            return
-        }
-        val pick = options[rnd.nextInt(options.size)]
-        p.targetX = centerX(tx + pick[0])
-        p.targetY = centerY(ty + pick[1])
+        if (!found) return false
+        p.targetX = centerX(tx + bestDx)
+        p.targetY = centerY(ty + bestDy)
         p.hasTarget = true
+        return true
     }
 
     /** Crossing is allowed when the cars on that road have a red light. */
@@ -94,13 +128,23 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
 
     fun update(dt: Float) {
         for (p in people) {
-            if (p.wait > 0f) {
-                p.wait -= dt
+            if (p.dwell > 0f) {
+                p.dwell -= dt
                 p.frame = 0
                 continue
             }
             if (!p.hasTarget) {
-                pickTarget(p)
+                // arrived? stand for a while, then head somewhere else
+                if (hypot(p.x - p.destX, p.y - p.destY) < 40f) {
+                    p.dwell = 3f + rnd.nextFloat() * 6f
+                    p.dir = if (rnd.nextBoolean()) "down" else "up"
+                    chooseDestination(p)
+                    continue
+                }
+                if (!stepTowardDestination(p)) {
+                    p.dwell = 1.5f
+                    chooseDestination(p)
+                }
                 continue
             }
             val dx = p.targetX - p.x
@@ -109,7 +153,7 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
             if (distance < 2f) {
                 p.x = p.targetX
                 p.y = p.targetY
-                pickTarget(p)
+                p.hasTarget = false
                 continue
             }
             val step = p.speed * dt

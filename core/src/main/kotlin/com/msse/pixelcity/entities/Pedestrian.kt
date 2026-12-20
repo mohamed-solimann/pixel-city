@@ -1,8 +1,6 @@
 package com.msse.pixelcity.entities
 
-import com.badlogic.gdx.graphics.Color
-
-/** A city pedestrian walking the pavements. */
+/** A city pedestrian walking from one place to another. */
 class Pedestrian {
     var x = 0f
     var y = 0f
@@ -10,9 +8,18 @@ class Pedestrian {
     var frame = 0
     var anim = 0f
     var speed = 30f
-    var tint = Color.WHITE
+
+    /** Index into the archetype list: decides which sprite set this person uses. */
+    var archetype = 0
+
     var targetX = 0f
     var targetY = 0f
     var hasTarget = false
-    var wait = 0f
+
+    /** Where this person is heading right now, in world units. */
+    var destX = 0f
+    var destY = 0f
+
+    /** Seconds left standing still after arriving. */
+    var dwell = 0f
 }

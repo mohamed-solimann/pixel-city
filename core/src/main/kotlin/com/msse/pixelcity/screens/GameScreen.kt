@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.math.Vector3
 import com.msse.pixelcity.GameConfig
 import com.msse.pixelcity.assets.Atlas
+import com.msse.pixelcity.audio.GameAudio
 import com.msse.pixelcity.entities.Car
 import com.msse.pixelcity.entities.Dir
 import com.msse.pixelcity.entities.Player
@@ -60,6 +61,7 @@ class GameScreen(
     private lateinit var world: WorldRenderer
     private lateinit var hud: HudRenderer
     private val font = BitmapFont()
+    private val audio = GameAudio()
 
     val controls = Controls()
 
@@ -80,6 +82,7 @@ class GameScreen(
 
     override fun show() {
         atlas.load()
+        audio.load()
         CityGenerator(map, atlas).generate()
         traffic = TrafficSystem(map, signals)
         traffic.spawn(atlas, GameConfig.CAR_COUNT)
@@ -159,6 +162,8 @@ class GameScreen(
         }
 
         if (driving) updateDrive(dt) else updateWalk(dt)
+        audio.updateEngine(driving, myCar?.speed ?: 0f)
+        if (!driving) audio.footstep(player.frame)
 
         updateCamera(dt)
 
@@ -363,6 +368,7 @@ class GameScreen(
         car.angle = car.dir.angle
         myCar = car
         driving = true
+        audio.click()
         showHint("Drag to drive - press the button to get out", 3.5f)
     }
 
@@ -384,6 +390,7 @@ class GameScreen(
         player.x = px.coerceIn(16f, map.world - 16f)
         player.y = py.coerceIn(16f, map.world - 16f)
         player.dir = "down"
+        audio.click()
         traffic.rejoin(car)
     }
 
@@ -459,5 +466,6 @@ class GameScreen(
         atlas.dispose()
         ui.dispose()
         font.dispose()
+        audio.dispose()
     }
 }

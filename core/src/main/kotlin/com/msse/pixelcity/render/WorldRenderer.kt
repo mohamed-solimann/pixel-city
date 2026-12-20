@@ -253,7 +253,7 @@ class WorldRenderer(
 
     companion object {
         val ARCHETYPES = arrayOf(
-            "man_blue", "woman_red", "man_green", "woman_hijab", "kid_purple", "old_beige"
+            "man_navy", "woman_red", "man_green", "woman_hijab", "kid_purple", "old_beige"
         )
     }
 }

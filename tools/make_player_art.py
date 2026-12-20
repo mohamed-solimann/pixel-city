@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
 """Generates the player sprite sheet (assets/player.png + player.json).
 
-4 directions x 3 walk frames, 20x28 px each, drawn from primitives so the
-character can be re-coloured or re-proportioned by editing the palette below.
-"""
-import json, struct, zlib
+24x32, three directions (down / up / side) and a four-frame walk cycle.
+Drawn from primitives with a fixed palette so proportions and colours can be
+tuned in one place. The player wears a red cap and a teal shirt so he never
+reads as one of the crowd.
 
-W, H = 20, 28
+Run:  python3 tools/make_player_art.py
+"""
+import json
+import struct
+import zlib
+
+W, H = 24, 32
 DIRS = ["down", "up", "side"]
-FRAMES = 3
+FRAMES = 4
 
 PAL = {
-    "outline": (26, 20, 32, 255),
-    "hair":    (58, 40, 30, 255),
-    "hair2":   (86, 60, 42, 255),
-    "skin":    (242, 201, 155, 255),
-    "skin2":   (208, 160, 118, 255),
-    "shirt":   (58, 132, 214, 255),
-    "shirt2":  (38, 100, 176, 255),
-    "pants":   (46, 62, 96, 255),
-    "pants2":  (34, 46, 74, 255),
-    "shoe":    (30, 28, 38, 255),
-    "eye":     (26, 20, 32, 255),
+    "outline": (24, 18, 30, 255),
+    "hair":    (52, 36, 26, 255),
+    "hair2":   (78, 54, 38, 255),
+    "skin":    (244, 204, 158, 255),
+    "skin2":   (206, 158, 116, 255),
+    "shirt":   (46, 196, 182, 255),
+    "shirt2":  (28, 150, 142, 255),
+    "shirt3":  (18, 106, 102, 255),
+    "pants":   (58, 66, 96, 255),
+    "pants2":  (40, 46, 70, 255),
+    "cap":     (214, 72, 66, 255),
+    "cap2":    (166, 46, 44, 255),
+    "shoe":    (32, 30, 40, 255),
+    "eye":     (24, 18, 30, 255),
 }
 
 
@@ -54,98 +63,116 @@ class Canvas:
 
 def draw(direction, frame):
     c = Canvas(W, H)
-    swing = [0, 1, -1][frame]
-    bob = 1 if frame == 1 else 0
+    swing = [0, 1, 0, -1][frame]
+    bob = [0, 1, 0, 1][frame]
 
-    top = 1 + bob
-    # legs
-    lx, rx = 6, 11
+    feet = H - 1
+    head_y = 1 + bob
+    head_h = 10
+    head_w = 11
+    head_x = (W - head_w) // 2
+
+    torso_top = head_y + head_h
+    torso_bottom = feet - 9
+    torso_w = 12
+    torso_x = (W - torso_w) // 2
+
+    # ---- legs
+    leg_top = torso_bottom
+    leg_h = feet - leg_top - 2
     if direction == "side":
-        c.rect(7 + swing, 19, 4, 7, "pants")
-        c.rect(9 - swing, 19, 4, 7, "pants2")
-        c.rect(7 + swing, 25, 4, 2, "shoe")
-        c.rect(9 - swing, 25, 4, 2, "shoe")
+        c.rect(torso_x + 1 + swing, leg_top, 4, leg_h, "pants")
+        c.rect(torso_x + 5 - swing, leg_top, 4, leg_h, "pants2")
+        c.rect(torso_x + 1 + swing, feet - 1, 5, 2, "shoe")
+        c.rect(torso_x + 5 - swing, feet - 1, 5, 2, "shoe")
     else:
-        c.rect(lx, 19, 3, 7, "pants")
-        c.rect(rx, 19, 3, 7, "pants2")
-        c.rect(lx + (1 if swing > 0 else 0), 26, 3, 2, "shoe")
-        c.rect(rx - (1 if swing < 0 else 0), 26, 3, 2, "shoe")
+        c.rect(torso_x + 1, leg_top, 4, leg_h, "pants")
+        c.rect(torso_x + torso_w - 5, leg_top, 4, leg_h, "pants2")
+        c.rect(torso_x + 1 + (1 if swing > 0 else 0), feet - 1, 4, 2, "shoe")
+        c.rect(torso_x + torso_w - 5 - (1 if swing < 0 else 0), feet - 1, 4, 2, "shoe")
 
-    # torso
-    c.rect(5, 10 + bob, 10, 9, "shirt")
-    c.rect(5, 10 + bob, 10, 2, "shirt2")
-    c.rect(5, 17 + bob, 10, 2, "shirt2")
+    # ---- torso with three-tone shading
+    c.rect(torso_x, torso_top, torso_w, torso_bottom - torso_top, "shirt")
+    c.rect(torso_x, torso_top, torso_w, 1, "shirt2")
+    c.rect(torso_x, torso_top + 1, 1, torso_bottom - torso_top - 1, "shirt2")
+    c.rect(torso_x + torso_w - 1, torso_top + 1, 1, torso_bottom - torso_top - 1, "shirt3")
+    c.rect(torso_x, torso_bottom - 2, torso_w, 2, "shirt3")
+    c.rect(torso_x, torso_bottom - 3, torso_w, 1, "pants2")
 
-    # arms
+    # ---- arms
     if direction == "side":
-        c.rect(8, 11 + bob, 2, 6, "shirt2")
-        c.rect(8, 17 + bob + max(0, swing), 2, 3, "skin")
+        c.rect(torso_x + 2, torso_top + 1, 3, 7, "shirt2")
+        c.rect(torso_x + 2, torso_top + 8, 3, 3, "skin")
     else:
-        c.rect(3, 11 + bob - swing, 2, 6, "shirt2")
-        c.rect(15, 11 + bob + swing, 2, 6, "shirt2")
-        c.rect(3, 17 + bob - swing, 2, 3, "skin")
-        c.rect(15, 17 + bob + swing, 2, 3, "skin")
+        c.rect(torso_x - 2, torso_top + 1 - swing, 2, 7, "shirt2")
+        c.rect(torso_x + torso_w, torso_top + 1 + swing, 2, 7, "shirt2")
+        c.rect(torso_x - 2, torso_top + 8 - swing, 2, 3, "skin")
+        c.rect(torso_x + torso_w, torso_top + 8 + swing, 2, 3, "skin")
 
-    # head
-    c.rect(5, top, 10, 9, "skin")
-    if direction == "up":
-        c.rect(4, top - 1, 12, 6, "hair")
-        c.rect(4, top + 4, 12, 2, "hair2")
+    # ---- head
+    c.rect(head_x, head_y, head_w, head_h, "skin")
+    c.rect(head_x, head_y + head_h - 1, head_w, 1, "skin2")
+    c.rect(head_x + head_w - 1, head_y + 1, 1, head_h - 2, "skin2")
+
+    # ---- red cap
+    c.rect(head_x - 1, head_y - 1, head_w + 2, 4, "cap")
+    c.rect(head_x - 1, head_y + 2, head_w + 2, 1, "cap2")
+    if direction == "down":
+        c.rect(head_x - 1, head_y + 3, head_w + 2, 1, "cap2")
+        c.rect(head_x + 1, head_y + 3, head_w - 2, 1, "skin2")
+    elif direction == "side":
+        c.rect(head_x + head_w - 2, head_y + 3, 6, 2, "cap2")
+
+    # ---- face
+    if direction == "down":
+        c.set(head_x + 3, head_y + 5, "eye")
+        c.set(head_x + head_w - 4, head_y + 5, "eye")
+        c.rect(head_x + 4, head_y + 7, 3, 1, "skin2")
+    elif direction == "side":
+        c.set(head_x + head_w - 4, head_y + 5, "eye")
+        c.rect(head_x + head_w - 3, head_y + 4, 1, 4, "skin2")
     else:
-        c.rect(4, top - 1, 12, 3, "hair")
-        c.rect(4, top - 1, 3, 6, "hair")
-        c.rect(13, top - 1, 3, 6, "hair")
-        if direction == "down":
-            c.set(8, top + 4, "eye")
-            c.set(11, top + 4, "eye")
-            c.rect(9, top + 6, 2, 1, "skin2")
-        else:
-            c.set(7, top + 4, "eye")
-            c.rect(6, top + 3, 1, 4, "skin2")
+        c.rect(head_x + 1, head_y + 1, head_w - 2, 3, "hair")
 
-    # neck shadow
-    c.rect(6, 9 + bob, 8, 1, "skin2")
     c.outline()
     return c
 
 
-def png_bytes(canvases):
-    total_w = W * FRAMES * len(DIRS)
-    total_h = H
+def png_bytes(frames):
+    cols = FRAMES * len(DIRS)
     rows = []
-    for y in range(total_h):
+    for y in range(H):
         row = bytearray([0])
-        for d in range(len(DIRS)):
-            for f in range(FRAMES):
-                for x in range(W):
-                    row += bytes(canvases[d][f].px[y][x])
+        for f in frames:
+            for x in range(W):
+                row += bytes(f.px[y][x])
         rows.append(bytes(row))
     raw = b"".join(rows)
 
     def chunk(tag, data):
-        out = struct.pack(">I", len(data)) + tag + data
-        return out + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
-    ihdr = struct.pack(">IIBBBBB", total_w, total_h, 8, 6, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", W * cols, H, 8, 6, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def main():
-    canvases = []
+    frames = []
     rects = {}
-    for di, d in enumerate(DIRS):
-        frames = []
+    for d in DIRS:
         for f in range(FRAMES):
             frames.append(draw(d, f))
-            name = "pc_" + d + "_" + str(f)
-            x = (di * FRAMES + f) * W
-            rects[name] = [x, 0, W, H]
-        canvases.append(frames)
+            rects["pc_" + d + "_" + str(f)] = [len(frames) - 1]
+    open("assets/player.png", "wb").write(png_bytes(frames))
 
-    open("assets/player.png", "wb").write(png_bytes(canvases))
-    json.dump({"rects": rects}, open("assets/player.json", "w"), indent=1)
-    print("wrote assets/player.png and player.json with", len(rects), "frames")
+    cols = FRAMES * len(DIRS)
+    out = {}
+    for i, key in enumerate(rects):
+        out[key] = [(i % cols) * W, (i // cols) * H, W, H]
+    json.dump({"rects": out}, open("assets/player.json", "w"), indent=1)
+    print("wrote assets/player.png with", len(out), "frames")
 
 
 if __name__ == "__main__":

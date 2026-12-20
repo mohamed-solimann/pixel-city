@@ -244,19 +244,46 @@ class GameScreen(
         }
         if (personAhead) car.speed = max(0f, car.speed - 420f * dt)
 
-        val stuck = traffic.overlaps(car.x, car.y, car, 2f)
-        val hitCar = !stuck && traffic.overlaps(nx, ny, car, 2f)
-        if (map.blocked(nx, ny, hw, hh) || hitCar) {
-            if (hitCar && car.speed > 45f) {
-                traffic.impacts.add(TrafficSystem.Impact((car.x + nx) / 2f, (car.y + ny) / 2f, 0.5f))
-                shake = 0.3f
-                car.speed = 0f
-            } else {
-                car.speed *= 0.15f
-            }
+        // if something already overlaps the car, push it out before driving
+        val escape = traffic.penetration(car)
+        if (escape != null) {
+            car.x += escape[0]
+            car.y += escape[1]
+        }
+
+        val stepX = car.x + cos(car.angle) * car.speed * dt
+        val stepY = car.y + sin(car.angle) * car.speed * dt
+        val hitCar = traffic.overlaps(stepX, stepY, car, 1f)
+
+        if (!map.blocked(stepX, stepY, hw, hh) && !hitCar) {
+            car.x = stepX
+            car.y = stepY
         } else {
-            car.x = nx
-            car.y = ny
+            // slide along whichever axis is free instead of stopping dead
+            var moved = false
+            if (!map.blocked(stepX, car.y, hw, hh) && !traffic.overlaps(stepX, car.y, car, 1f)) {
+                car.x = stepX
+                moved = true
+            }
+            if (!map.blocked(car.x, stepY, hw, hh) && !traffic.overlaps(car.x, stepY, car, 1f)) {
+                car.y = stepY
+                moved = true
+            }
+            if (hitCar && car.speed > 45f) {
+                traffic.impacts.add(TrafficSystem.Impact((car.x + stepX) / 2f, (car.y + stepY) / 2f, 0.5f))
+                shake = 0.3f
+            }
+            if (moved) {
+                car.speed *= 0.7f
+            } else {
+                val push = traffic.penetration(car)
+                if (push != null) {
+                    car.x += push[0] * 0.8f
+                    car.y += push[1] * 0.8f
+                }
+                car.speed *= 0.55f
+                if (car.speed < 6f) car.speed = 0f
+            }
         }
         val pad = 20f
         car.x = car.x.coerceIn(pad, map.world - pad)
@@ -291,6 +318,27 @@ class GameScreen(
         other.y = car.y + sin(car.angle) * 78f
         other.base = 0f
         other.speed = 0f
+    }
+
+    /** Boxes the player's car in with two AI cars, to show it can drive out. */
+    fun demoJam() {
+        val car = myCar ?: return
+        val others = traffic.cars.filter { !it.driver && it !== car }
+        if (others.size < 2) return
+        val a = others[0]
+        a.dir = Dir.E
+        a.angle = 0f
+        a.x = car.x - 24f
+        a.y = car.y - 30f
+        a.base = 0f
+        a.speed = 0f
+        val b = others[1]
+        b.dir = Dir.N
+        b.angle = (Math.PI / 2).toFloat()
+        b.x = car.x + 28f
+        b.y = car.y - 24f
+        b.base = 0f
+        b.speed = 0f
     }
 
     /** Used by the demo driver so the recorded clip always gets a car. */

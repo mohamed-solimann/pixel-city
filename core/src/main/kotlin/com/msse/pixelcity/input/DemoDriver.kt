@@ -12,6 +12,7 @@ class DemoDriver(private val screen: GameScreen) {
     var time = 0f
         private set
     private var crashed = false
+    private var jammed = false
 
     fun update(dt: Float) {
         time += dt
@@ -24,31 +25,40 @@ class DemoDriver(private val screen: GameScreen) {
                 c.forceMove(0f, 0f)
                 if (!screen.driving) screen.demoEnterCar()
             }
-            time < 8.0f -> {
-                val lane = screen.demoLaneY()
-                val car = screen.playerCar()
-                val correction = if (car == null) 0f else ((lane - car.y) * 0.10f).coerceIn(-0.7f, 0.7f)
-                c.forceMove(1f, correction)
-            }
-            time < 8.2f -> {
-                if (!crashed) {
-                    crashed = true
-                    screen.demoCollision()
+            time < 10.0f -> {
+                val leg = (time / 3.5f).toInt() % 4
+                val dir = when (leg) {
+                    0 -> floatArrayOf(1f, 0f)
+                    1 -> floatArrayOf(0f, 1f)
+                    2 -> floatArrayOf(-1f, 0f)
+                    else -> floatArrayOf(0f, -1f)
                 }
-                c.forceMove(1f, 0f)
+                c.forceMove(dir[0], dir[1])
             }
-            time < 24f -> {
-                val lane = screen.demoLaneY()
-                val car = screen.playerCar()
-                val correction = if (car == null) 0f else ((lane - car.y) * 0.10f).coerceIn(-0.7f, 0.7f)
-                c.forceMove(1f, correction)
+            time < 12.0f -> {
+                if (!jammed) {
+                    jammed = true
+                    screen.demoJam()
+                }
+                // steer out sideways: the car must not stay wedged
+                c.forceMove(1f, 0.25f)
             }
-            time < 24.4f -> c.forceMove(0f, 0f)
-            time < 24.6f -> {
+            time < 16f -> {
+                val leg = (time / 3.5f).toInt() % 4
+                val dir = when (leg) {
+                    0 -> floatArrayOf(1f, 0f)
+                    1 -> floatArrayOf(0f, 1f)
+                    2 -> floatArrayOf(-1f, 0f)
+                    else -> floatArrayOf(0f, -1f)
+                }
+                c.forceMove(dir[0], dir[1])
+            }
+            time < 16.4f -> c.forceMove(0f, 0f)
+            time < 16.6f -> {
                 c.forceMove(0f, 0f)
                 if (screen.driving) c.pressButton()
             }
-            time < 27f -> c.forceMove(0f, -0.8f)
+            time < 19f -> c.forceMove(0f, -0.8f)
             else -> c.forceMove(0f, 0f)
         }
     }

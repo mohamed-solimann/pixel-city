@@ -13,7 +13,7 @@ import zlib
 
 W, H = 20, 30
 DIRS = ["down", "up", "side"]
-FRAMES = 3
+FRAMES = 4
 
 OUTLINE = (26, 20, 32, 255)
 
@@ -36,8 +36,8 @@ HAIR = [
 
 # name, height, build, hair, headwear, top, top2, bottom, skin index
 ARCHETYPES = [
-    dict(name="man_blue", h=30, build=1.0, hair=0, hat=None, top=(58, 132, 214, 255),
-         top2=(38, 100, 176, 255), bottom=(46, 62, 96, 255), skin=0, dress=False, bag=False),
+    dict(name="man_navy", h=30, build=1.0, hair=0, hat=None, top=(58, 78, 126, 255),
+         top2=(40, 56, 96, 255), bottom=(70, 58, 48, 255), skin=0, dress=False, bag=False),
     dict(name="woman_red", h=28, build=0.9, hair=2, hat=None, top=(206, 78, 84, 255),
          top2=(170, 56, 62, 255), bottom=(206, 78, 84, 255), skin=1, dress=True, bag=True),
     dict(name="man_green", h=29, build=1.25, hair=1, hat="cap", top=(70, 150, 96, 255),
@@ -80,8 +80,8 @@ class Canvas:
 
 def draw(a, direction, frame):
     c = Canvas(W, H)
-    swing = [0, 1, -1][frame]
-    bob = 1 if frame == 1 else 0
+    swing = [0, 1, 0, -1][frame]
+    bob = [0, 1, 0, 1][frame]
 
     height = a["h"]
     feet = H - 1

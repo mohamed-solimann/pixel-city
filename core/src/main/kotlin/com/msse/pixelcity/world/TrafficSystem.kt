@@ -99,20 +99,37 @@ class TrafficSystem(
     }
 
     /** True when a body centred at (x, y) would overlap another car. */
+    /** True when the car would overlap another car if it sat at (x, y). */
     fun overlaps(x: Float, y: Float, self: Car?, pad: Float): Boolean {
-        val hw: Float
-        val hh: Float
         if (self == null) return false
-        val vertical = self.dir == Dir.N || self.dir == Dir.S
-        hw = if (vertical) self.w / 2f else self.h / 2f
-        hh = if (vertical) self.h / 2f else self.w / 2f
+        val a = Obb(x, y, self.w / 2f, self.h / 2f, self.angle)
         for (other in cars) {
             if (other === self) continue
-            val ow = if (other.dir == Dir.N || other.dir == Dir.S) other.w / 2f else other.h / 2f
-            val oh = if (other.dir == Dir.N || other.dir == Dir.S) other.h / 2f else other.w / 2f
-            if (abs(x - other.x) < hw + ow + pad && abs(y - other.y) < hh + oh + pad) return true
+            val b = Obb(other.x, other.y, other.w / 2f, other.h / 2f, other.angle)
+            if (Sat.overlap(a, b, pad) != null) return true
         }
         return false
+    }
+
+    /**
+     * The smallest push that would free this car from whatever it is overlapping,
+     * or null when it is clear. Used to un-wedge the player instead of freezing.
+     */
+    fun penetration(self: Car): FloatArray? {
+        val a = Obb(self.x, self.y, self.w / 2f, self.h / 2f, self.angle)
+        var best: FloatArray? = null
+        var bestLength = 0f
+        for (other in cars) {
+            if (other === self) continue
+            val b = Obb(other.x, other.y, other.w / 2f, other.h / 2f, other.angle)
+            val push = Sat.overlap(a, b, 0f) ?: continue
+            val length = abs(push[0]) + abs(push[1])
+            if (length > bestLength) {
+                bestLength = length
+                best = push
+            }
+        }
+        return best
     }
 
     fun update(dt: Float) {
@@ -129,14 +146,11 @@ class TrafficSystem(
 
     /** First car a body at (x, y) would overlap, if any. */
     private fun firstOverlap(x: Float, y: Float, self: Car): Car? {
-        val vertical = self.dir == Dir.N || self.dir == Dir.S
-        val hw = if (vertical) self.w / 2f else self.h / 2f
-        val hh = if (vertical) self.h / 2f else self.w / 2f
+        val a = Obb(x, y, self.w / 2f, self.h / 2f, self.angle)
         for (other in cars) {
             if (other === self) continue
-            val ow = if (other.dir == Dir.N || other.dir == Dir.S) other.w / 2f else other.h / 2f
-            val oh = if (other.dir == Dir.N || other.dir == Dir.S) other.h / 2f else other.w / 2f
-            if (abs(x - other.x) < hw + ow + 2f && abs(y - other.y) < hh + oh + 2f) return other
+            val b = Obb(other.x, other.y, other.w / 2f, other.h / 2f, other.angle)
+            if (Sat.overlap(a, b, 2f) != null) return other
         }
         return null
     }
@@ -150,6 +164,14 @@ class TrafficSystem(
             b.speed = 0f
             b.bump = 0.45f
             b.still = 0f
+            // shove the struck car out of the way so nobody ends up wedged
+            val sx = b.x - a.x
+            val sy = b.y - a.y
+            val len = kotlin.math.hypot(sx, sy)
+            if (len > 0.01f) {
+                b.x += sx / len * 5f
+                b.y += sy / len * 5f
+            }
         }
         impacts.add(Impact(x, y, 0.5f))
     }

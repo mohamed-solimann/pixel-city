@@ -38,6 +38,7 @@ class Controls : InputAdapter() {
         private set
 
     var buttonTapped = false
+    var muteTapped = false
 
     var tapX = 0f
         private set
@@ -84,6 +85,10 @@ class Controls : InputAdapter() {
     override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
         val y = Gdx.graphics.height.toFloat() - screenY
         val l = layout ?: return false
+        if (l.inMute(screenX.toFloat(), y)) {
+            muteTapped = true
+            return true
+        }
         if (l.inButton(screenX.toFloat(), y)) {
             buttonPointer = pointer
             buttonTapped = true

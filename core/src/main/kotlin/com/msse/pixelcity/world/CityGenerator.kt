@@ -39,10 +39,10 @@ class CityGenerator(
                     val lw = atlas.width("traffic_light")
                     val lh = atlas.height("traffic_light")
                     if (map.coversRoad(x, yBottom, lw, lh)) {
-                        map.addSolid(x + lw / 2f - 5f, yBottom, 10f, 10f)
+                        lightSolid(x, yBottom, lw, s)
                         continue
                     }
-                    map.addSolid(x + lw / 2f - 5f, yBottom, 10f, 10f)
+                    lightSolid(x, yBottom, lw, s)
                     map.props.add(
                         Prop(
                             sprite = "traffic_light",
@@ -197,6 +197,24 @@ class CityGenerator(
     }
 
     /** Chooses a random variant of a prop kind (three tree shapes, two benches...). */
+    /**
+     * The collision box for a traffic light pole, kept clear of the road.
+     *
+     * It used to sit a couple of pixels inside the lane, so a car driving in that
+     * lane started every frame already overlapping it and the player could not
+     * move at all. Now the box is nudged outwards until it is off the tarmac.
+     */
+    private fun lightSolid(x: Float, yBottom: Float, lw: Float, s: IntArray) {
+        var sx = x + lw / 2f - 5f
+        var sy = yBottom
+        var guard = 0
+        while (guard++ < 8 && map.coversRoad(sx - 1f, sy - 1f, 12f, 12f)) {
+            sx += s[0] * 2f
+            sy -= s[1] * 2f
+        }
+        map.addSolid(sx, sy, 10f, 10f)
+    }
+
     private fun pick(kind: String): String = when (kind) {
         "tree" -> arrayOf("tree_a", "tree_b", "tree_c")[rnd.nextInt(3)]
         "tree_small" -> arrayOf("tree_small_a", "tree_small_b")[rnd.nextInt(2)]

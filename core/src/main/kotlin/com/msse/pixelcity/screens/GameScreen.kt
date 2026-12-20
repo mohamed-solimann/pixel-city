@@ -16,10 +16,12 @@ import com.msse.pixelcity.entities.Dir
 import com.msse.pixelcity.entities.Player
 import com.msse.pixelcity.input.Controls
 import com.msse.pixelcity.input.DemoDriver
+import com.msse.pixelcity.input.StuckTest
 import com.msse.pixelcity.render.CameraRig
 import com.msse.pixelcity.render.FrameCapture
 import com.msse.pixelcity.render.HudLayout
 import com.msse.pixelcity.render.HudRenderer
+import com.msse.pixelcity.render.Minimap
 import com.msse.pixelcity.render.UiTextures
 import com.msse.pixelcity.render.WorldRenderer
 import com.msse.pixelcity.world.CityGenerator
@@ -52,6 +54,7 @@ class GameScreen(
     private val signals = Signals(GameConfig.BLOCKS)
     private lateinit var traffic: TrafficSystem
     private lateinit var peds: PedestrianSystem
+    private var stuckTest: StuckTest? = null
 
     private val player = Player()
     private val cam = OrthographicCamera()
@@ -62,6 +65,9 @@ class GameScreen(
     private lateinit var hud: HudRenderer
     private val font = BitmapFont()
     private val audio = GameAudio()
+    private lateinit var minimap: Minimap
+    private var clockMinutes = 9 * 60f
+    private var prefs: com.badlogic.gdx.Preferences? = null
 
     val controls = Controls()
 
@@ -114,6 +120,21 @@ class GameScreen(
             demo = DemoDriver(this)
             parkDemoCar()
         }
+        if (System.getenv("PIXELCITY_STUCK") != null) {
+            beginStuckRepro()
+            stuckTest = StuckTest(this)
+        }
+        minimap = Minimap(map)
+        prefs = Gdx.app.getPreferences("pixelcity")
+        val sx = prefs?.getFloat("playerX", -1f) ?: -1f
+        val sy = prefs?.getFloat("playerY", -1f) ?: -1f
+        if (sx > 0f && sy > 0f && map.walkable(sx, sy)) {
+            player.x = sx
+            player.y = sy
+            rig.snapTo(player.x, player.y)
+        }
+        clockMinutes = prefs?.getFloat("clock", 9 * 60f) ?: (9 * 60f)
+
         if (captureDir != null) {
             capture = FrameCapture(captureDir, 0.1f, 26f)
         }
@@ -140,6 +161,47 @@ class GameScreen(
 
     fun playerCar(): Car? = myCar
 
+    fun testCar(): Car? = myCar
+
+    /**
+     * His exact pose from the report: the player's car diagonal on a crossing,
+     * body over a traffic light pole, with an AI car queued behind it in the lane.
+     */
+    private fun beginStuckRepro() {
+        val cx = map.nodeCenterX(6)
+        val cy = map.nodeCenterY(5)
+        var pole: com.badlogic.gdx.math.Rectangle? = null
+        var best = 1e9f
+        for (r in map.solids) {
+            val d = hypot(r.x + r.width / 2f - cx, r.y + r.height / 2f - cy)
+            if (d < best) {
+                best = d
+                pole = r
+            }
+        }
+        val mine = traffic.cars.firstOrNull() ?: return
+        mine.driver = true
+        mine.speed = 0f
+        mine.angle = (Math.PI / 4).toFloat()
+        mine.x = cx - 24f
+        mine.y = cy + 42f
+        if (pole != null) {
+            mine.x = pole.x + pole.width / 2f + 4f
+            mine.y = pole.y + pole.height / 2f + 2f
+        }
+        myCar = mine
+        driving = true
+        val behind = traffic.cars.getOrNull(1)
+        if (behind != null) {
+            behind.driver = false
+            behind.angle = Dir.E.angle
+            behind.x = mine.x
+            behind.y = mine.y - 48f
+            behind.speed = 0f
+        }
+        println("STUCK repro car=(" + mine.x + "," + mine.y + ") angle=" + mine.angle + " pole=" + pole)
+    }
+
     override fun render(delta: Float) {
         val dt = min(delta, 0.05f)
         frameCount++
@@ -147,6 +209,7 @@ class GameScreen(
         controls.tickTime(dt)
         controls.poll()
         demo?.update(dt)
+        stuckTest?.update(dt)
 
         signals.update(dt)
         traffic.update(dt)
@@ -155,6 +218,10 @@ class GameScreen(
         if (controls.buttonTapped) {
             controls.buttonTapped = false
             if (driving) exitCar() else enterNearestCar()
+        }
+        if (controls.muteTapped) {
+            controls.muteTapped = false
+            audio.toggleMute()
         }
         if (controls.tapPending) {
             controls.tapPending = false
@@ -185,8 +252,46 @@ class GameScreen(
             if (hintTime > 0f) hint else "", hintAlpha
         )
 
+        drawOverlay(dt)
+
         if (demo != null && demo!!.time > 30f) demo = null
         capture?.update(dt)
+    }
+
+    /** Minimap, clock and the mute toggle, drawn on top of the HUD. */
+    private fun drawOverlay(dt: Float) {
+        val l = layout ?: return
+        clockMinutes += dt * 60f
+        if (clockMinutes > 24f * 60f) clockMinutes -= 24f * 60f
+
+        batch.projectionMatrix = hudCam.combined
+        batch.begin()
+
+        val edge = l.unit * 0.26f
+        minimap.draw(
+            batch, ui,
+            l.unit * 0.06f, hudCam.viewportHeight - l.unit * 0.06f - edge, edge,
+            player.x, player.y, 0f, driving
+        )
+
+        val hours = (clockMinutes / 60f).toInt()
+        val minutes = (clockMinutes % 60f).toInt()
+        val label = (if (hours < 10) "0$hours" else "$hours") + ":" + (if (minutes < 10) "0$minutes" else "$minutes")
+        font.data.setScale(l.unit / 900f * 1.6f)
+        font.color = Color(0.97f, 0.96f, 1f, 0.95f)
+        font.draw(batch, label, hudCam.viewportWidth - l.unit * 0.26f, hudCam.viewportHeight - l.unit * 0.06f)
+
+        // mute toggle
+        batch.setColor(if (audio.muted) Color(0.85f, 0.35f, 0.35f, 0.9f) else Color(0.2f, 0.22f, 0.3f, 0.85f))
+        batch.draw(ui.disc, l.muteX - l.muteRadius, l.muteY - l.muteRadius, l.muteRadius * 2f, l.muteRadius * 2f)
+        batch.setColor(1f, 1f, 1f, 0.9f)
+        if (audio.muted) {
+            batch.draw(ui.pixel, l.muteX - l.muteRadius * 0.5f, l.muteY - l.muteRadius * 0.12f, l.muteRadius, l.muteRadius * 0.24f)
+        } else {
+            batch.draw(ui.disc, l.muteX - l.muteRadius * 0.35f, l.muteY - l.muteRadius * 0.35f, l.muteRadius * 0.7f, l.muteRadius * 0.7f)
+        }
+        batch.setColor(Color.WHITE)
+        batch.end()
     }
 
     // ------------------------------------------------------------- walking
@@ -249,28 +354,27 @@ class GameScreen(
         }
         if (personAhead) car.speed = max(0f, car.speed - 420f * dt)
 
-        // if something already overlaps the car, push it out before driving
-        val escape = traffic.penetration(car)
-        if (escape != null) {
-            car.x += escape[0]
-            car.y += escape[1]
-        }
+        // Free the car from anything it already overlaps - every frame, whatever
+        // the input is. A car is never allowed to sit inside a pole, a wall or
+        // another car: that is what used to freeze the player for good.
+        resolveOverlaps(car, hw, hh)
 
         val stepX = car.x + cos(car.angle) * car.speed * dt
         val stepY = car.y + sin(car.angle) * car.speed * dt
         val hitCar = traffic.overlaps(stepX, stepY, car, 1f)
+        val hitWall = map.blockedObb(stepX, stepY, hw, hh, car.angle)
 
-        if (!map.blocked(stepX, stepY, hw, hh) && !hitCar) {
+        if (!hitWall && !hitCar) {
             car.x = stepX
             car.y = stepY
         } else {
             // slide along whichever axis is free instead of stopping dead
             var moved = false
-            if (!map.blocked(stepX, car.y, hw, hh) && !traffic.overlaps(stepX, car.y, car, 1f)) {
+            if (!map.blockedObb(stepX, car.y, hw, hh, car.angle) && !traffic.overlaps(stepX, car.y, car, 1f)) {
                 car.x = stepX
                 moved = true
             }
-            if (!map.blocked(car.x, stepY, hw, hh) && !traffic.overlaps(car.x, stepY, car, 1f)) {
+            if (!map.blockedObb(car.x, stepY, hw, hh, car.angle) && !traffic.overlaps(car.x, stepY, car, 1f)) {
                 car.y = stepY
                 moved = true
             }
@@ -281,10 +385,16 @@ class GameScreen(
             if (moved) {
                 car.speed *= 0.7f
             } else {
-                val push = traffic.penetration(car)
+                // neither axis slid: push out along the smallest separating axis,
+                // and if the car is clear but cornered, creep sideways until a
+                // direction opens up. It can never end up frozen.
+                val push = map.pushOutObb(car.x, car.y, hw, hh, car.angle)
+                    ?: traffic.penetration(car)
                 if (push != null) {
-                    car.x += push[0] * 0.8f
-                    car.y += push[1] * 0.8f
+                    car.x += push[0]
+                    car.y += push[1]
+                } else {
+                    creepOut(car, hw, hh, dt)
                 }
                 car.speed *= 0.55f
                 if (car.speed < 6f) car.speed = 0f
@@ -295,6 +405,50 @@ class GameScreen(
         car.y = car.y.coerceIn(pad, map.world - pad)
         player.x = car.x
         player.y = car.y
+    }
+
+    /**
+     * Pushes the car out of everything it overlaps: map solids first, then other
+     * cars, twice, so being shoved out of one thing cannot leave it inside
+     * another. Called every frame while driving.
+     */
+    private fun resolveOverlaps(car: Car, hw: Float, hh: Float) {
+        repeat(2) {
+            var moved = false
+            val wall = map.pushOutObb(car.x, car.y, hw, hh, car.angle)
+            if (wall != null) {
+                car.x += wall[0]
+                car.y += wall[1]
+                moved = true
+            }
+            val other = traffic.penetration(car)
+            if (other != null) {
+                car.x += other[0]
+                car.y += other[1]
+                moved = true
+            }
+            if (!moved) return
+        }
+    }
+
+    /**
+     * Last-resort escape: the car overlaps nothing but every direction it tried
+     * was blocked, so slide it sideways at walking pace towards whichever side
+     * is free. Slow, but the player is never left unable to move.
+     */
+    private fun creepOut(car: Car, hw: Float, hh: Float, dt: Float) {
+        val sideX = -sin(car.angle)
+        val sideY = cos(car.angle)
+        val speed = 70f * dt
+        for (side in floatArrayOf(1f, -1f)) {
+            val nx = car.x + sideX * side * speed
+            val ny = car.y + sideY * side * speed
+            if (!map.blockedObb(nx, ny, hw, hh, car.angle) && !traffic.overlaps(nx, ny, car, 1f)) {
+                car.x = nx
+                car.y = ny
+                return
+            }
+        }
     }
 
     // ------------------------------------------------------------- cars
@@ -355,6 +509,7 @@ class GameScreen(
         car.angle = car.dir.angle
         myCar = car
         driving = true
+        resolveOverlaps(car, car.w * 0.42f, car.h * 0.42f)
     }
 
     private fun enterNearestCar() {
@@ -368,6 +523,7 @@ class GameScreen(
         car.angle = car.dir.angle
         myCar = car
         driving = true
+        resolveOverlaps(car, car.w * 0.42f, car.h * 0.42f)
         audio.click()
         showHint("Drag to drive - press the button to get out", 3.5f)
     }
@@ -417,6 +573,7 @@ class GameScreen(
             car.angle = car.dir.angle
             myCar = car
             driving = true
+            resolveOverlaps(car, car.w * 0.42f, car.h * 0.42f)
             showHint("Drag to drive - press the button to get out", 3.5f)
         }
     }
@@ -455,13 +612,25 @@ class GameScreen(
         font.data.setScale(l.unit / 900f)
     }
 
-    override fun pause() {}
+    override fun pause() {
+        saveState()
+    }
+
+    private fun saveState() {
+        val p = prefs ?: return
+        p.putFloat("playerX", player.x)
+        p.putFloat("playerY", player.y)
+        p.putFloat("clock", clockMinutes)
+        p.flush()
+    }
 
     override fun resume() {}
 
     override fun hide() {}
 
     override fun dispose() {
+        saveState()
+        minimap.dispose()
         batch.dispose()
         atlas.dispose()
         ui.dispose()

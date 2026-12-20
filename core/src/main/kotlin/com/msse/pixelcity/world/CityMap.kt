@@ -1,6 +1,9 @@
 package com.msse.pixelcity.world
 
 import com.badlogic.gdx.math.Rectangle
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import com.msse.pixelcity.GameConfig
 
 /** A static sprite placed in the world (building, tree, bench, traffic light...). */
@@ -138,6 +141,89 @@ class CityMap {
             }
         }
         return false
+    }
+
+    // ------------------------------------------------- oriented body collision
+
+    /** Reused while gathering the boxes near a body, so driving allocates nothing. */
+    private val near = ArrayList<Rectangle>(24)
+
+    private fun gatherNear(cx: Float, cy: Float, ex: Float, ey: Float) {
+        near.clear()
+        val x0 = ((cx - ex) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val x1 = ((cx + ex) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y0 = ((cy - ey) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        val y1 = ((cy + ey) / cellSize).toInt().coerceIn(0, gridCols - 1)
+        for (cyy in y0..y1) {
+            for (cxx in x0..x1) {
+                val bucket = buckets[cyy * gridCols + cxx]
+                for (i in bucket.indices) {
+                    val r = bucket[i]
+                    var seen = false
+                    for (j in near.indices) {
+                        if (near[j] === r) {
+                            seen = true
+                            break
+                        }
+                    }
+                    if (!seen) near.add(r)
+                }
+            }
+        }
+    }
+
+    /**
+     * True when an oriented body (a turned car) would overlap a building, a tree
+     * or a pole. Testing the real rotated shape is what stops a diagonal car from
+     * being treated as a fat square that touches everything around it.
+     */
+    fun blockedObb(cx: Float, cy: Float, halfW: Float, halfH: Float, angle: Float): Boolean {
+        val c = abs(cos(angle))
+        val s = abs(sin(angle))
+        gatherNear(cx, cy, halfW * c + halfH * s, halfW * s + halfH * c)
+        for (i in near.indices) {
+            val r = near[i]
+            if (overlapRect(cx, cy, halfW, halfH, angle, r.x, r.y, r.width, r.height) != null) return true
+        }
+        return false
+    }
+
+    /**
+     * The push that frees an oriented body from everything it already overlaps,
+     * or null when it is clear. Applied every frame, so a car can never stay
+     * inside a pole or a wall no matter how it got there.
+     */
+    fun pushOutObb(cx: Float, cy: Float, halfW: Float, halfH: Float, angle: Float): FloatArray? {
+        var x = cx
+        var y = cy
+        var totalX = 0f
+        var totalY = 0f
+        var any = false
+        val c = abs(cos(angle))
+        val s = abs(sin(angle))
+        val ex = halfW * c + halfH * s + 2f
+        val ey = halfW * s + halfH * c + 2f
+        for (pass in 0 until 4) {
+            gatherNear(x, y, ex, ey)
+            var best: FloatArray? = null
+            var bestLength = 0f
+            for (i in near.indices) {
+                val r = near[i]
+                val push = overlapRect(x, y, halfW, halfH, angle, r.x, r.y, r.width, r.height) ?: continue
+                val length = abs(push[0]) + abs(push[1])
+                if (length > bestLength) {
+                    bestLength = length
+                    best = push
+                }
+            }
+            if (best == null) break
+            x += best[0]
+            y += best[1]
+            totalX += best[0]
+            totalY += best[1]
+            any = true
+        }
+        return if (any) floatArrayOf(totalX, totalY) else null
     }
 
     fun addBuilding(x: Float, y: Float, w: Float, h: Float) {

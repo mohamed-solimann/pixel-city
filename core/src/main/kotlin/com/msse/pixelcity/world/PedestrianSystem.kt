@@ -128,13 +128,19 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
         }
     }
 
-    /** A car just hit this person: they are thrown, then get up and walk off. */
+    /**
+     * A car just hit this person. At speed the hit is fatal: the body is thrown
+     * further, spins, and then stays where it lands.
+     */
     fun hit(p: Pedestrian, dirX: Float, dirY: Float, power: Float) {
-        if (p.knock > 0f) return
-        p.knock = 0.9f
+        if (p.knock > 0f || p.dead) return
+        p.dead = power > 120f
+        p.knock = if (p.dead) 1.15f else 0.8f
         p.down = 0f
-        p.vx = dirX * max(60f, power * 0.9f)
-        p.vy = dirY * max(60f, power * 0.9f)
+        val throwSpeed = if (p.dead) max(120f, power * 1.25f) else max(60f, power * 0.9f)
+        p.vx = dirX * throwSpeed
+        p.vy = dirY * throwSpeed
+        p.spin = if (p.dead) 520f else 300f
         p.hasTarget = false
         p.dwell = 0f
     }
@@ -142,7 +148,7 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
     /** Everyone near a crash scatters away from it. */
     fun fleeFrom(x: Float, y: Float, radius: Float) {
         for (p in people) {
-            if (p.knock > 0f || p.down > 0f) continue
+            if (p.dead || p.knock > 0f || p.down > 0f) continue
             val d = hypot(p.x - x, p.y - y)
             if (d > radius) continue
             val nx = if (d > 0.01f) (p.x - x) / d else 1f
@@ -167,7 +173,7 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
                 else (if (p.vy > 0) "up" else "down")
                 if (p.knock <= 0f) {
                     p.knock = 0f
-                    p.down = 1.8f
+                    p.down = if (p.dead) 0f else 1.8f
                     p.vx = 0f
                     p.vy = 0f
                 }
@@ -182,6 +188,7 @@ class PedestrianSystem(private val map: CityMap, private val signals: Signals, s
                 }
                 continue
             }
+            if (p.dead) continue
             if (p.dwell > 0f) {
                 p.dwell -= dt
                 p.frame = 0

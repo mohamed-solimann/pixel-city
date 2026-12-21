@@ -256,10 +256,19 @@ class WorldRenderer(
         val w = atlas.width(name)
         val h = atlas.height(name)
         val region = atlas.region(name)
+        if (ped.dead) {
+            batch.draw(ui.shadow, ped.x - 11f, ped.y - 5f, 22f, 8f)
+            batch.draw(region, ped.x - h / 2f, ped.y - w / 2f + 4f, h / 2f, w / 2f, h, w, 1f, 1f, 90f)
+            batch.setColor(0.78f, 0.74f, 0.74f, 1f)
+            batch.draw(ui.pixel, ped.x - 9f, ped.y - 1f, 18f, 2f)
+            batch.setColor(Color.WHITE)
+            return
+        }
         if (ped.down > 0f || ped.knock > 0f) {
             // knocked over: the body lies across the pavement
             batch.draw(ui.shadow, ped.x - 10f, ped.y - 4f, 20f, 7f)
-            batch.draw(region, ped.x - h / 2f, ped.y - w / 2f + 6f, h / 2f, w / 2f, h, w, 1f, 1f, 90f)
+            val angle = 90f + ped.spin * (if (ped.knock > 0f) 1f else 0f) * 0.1f
+            batch.draw(region, ped.x - h / 2f, ped.y - w / 2f + 6f, h / 2f, w / 2f, h, w, 1f, 1f, angle)
             batch.setColor(Color.WHITE)
             return
         }

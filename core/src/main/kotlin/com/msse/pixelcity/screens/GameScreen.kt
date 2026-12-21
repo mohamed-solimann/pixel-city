@@ -111,10 +111,7 @@ class GameScreen(
         traffic.pedestrians = peds.people
 
         world = WorldRenderer(map, atlas, signals, ui)
-        allCars.clear()
-        allCars.addAll(traffic.cars)
-        allCars.addAll(police.cars)
-        world.cars = allCars
+        world.cars = traffic.cars
         world.pedestrians = peds.people
         world.impacts = traffic.impacts
         world.debris = debris
@@ -214,6 +211,12 @@ class GameScreen(
             person.dwell = 30f
             k++
         }
+        var orphans = 0
+        for (r in map.solids) {
+            if (propFor(r) == null) orphans++
+        }
+        println("AUDIT solids=" + map.solids.size + " orphans=" + orphans +
+            " props=" + map.props.size)
         println("CHASE demo car=(" + mine.x + "," + mine.y + ") lane=" + laneY)
     }
 
@@ -315,6 +318,11 @@ class GameScreen(
 
         Gdx.gl.glClearColor(0.10f, 0.10f, 0.15f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+
+        allCars.clear()
+        allCars.addAll(traffic.cars)
+        allCars.addAll(police.cars)
+        world.cars = allCars
 
         batch.projectionMatrix = cam.combined
         batch.begin()
@@ -585,19 +593,24 @@ class GameScreen(
         if (!other.police) police.addHeat(0.12f)
     }
 
-    /** Knocks over anyone the car runs into; people nearby scatter. */
+    /**
+     * Knocks over anyone the car runs into. The body is thrown along the car's
+     * heading and lands; at speed it is fatal and the body stays where it fell.
+     * The screen shakes once per victim, never again while they lie there.
+     */
     private fun hitPeople(car: Car, hw: Float, hh: Float) {
-        if (abs(car.speed) < 25f) return
+        if (abs(car.speed) < 20f) return
         for (person in peds.people) {
-            if (abs(person.x - car.x) < hw + 6f && abs(person.y - car.y) < hh + 8f) {
-                peds.hit(person, cos(car.angle), sin(car.angle), abs(car.speed))
-                traffic.impacts.add(TrafficSystem.Impact(person.x, person.y, 0.4f))
-                peds.fleeFrom(person.x, person.y, 140f)
-                police.addHeat(0.3f)
-                shake = max(shake, 0.22f)
-                audio.impact()
-                car.speed *= 0.85f
-            }
+            if (person.dead || person.knock > 0f || person.down > 0f) continue
+            if (abs(person.x - car.x) > hw + 6f || abs(person.y - car.y) > hh + 8f) continue
+            val speed = abs(car.speed)
+            peds.hit(person, cos(car.angle), sin(car.angle), speed)
+            traffic.impacts.add(TrafficSystem.Impact(person.x, person.y, 0.4f))
+            peds.fleeFrom(person.x, person.y, 150f)
+            police.addHeat(if (speed > 120f) 0.45f else 0.3f)
+            shake = max(shake, 0.18f)
+            audio.impact()
+            car.speed *= 0.88f
         }
     }
 

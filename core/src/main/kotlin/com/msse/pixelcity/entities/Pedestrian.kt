@@ -31,4 +31,10 @@ class Pedestrian {
 
     var vx = 0f
     var vy = 0f
+
+    /** Killed by a car: the body stays on the ground for good. */
+    var dead = false
+
+    /** How far the body spins while it is thrown. */
+    var spin = 0f
 }

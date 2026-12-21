@@ -27,7 +27,7 @@ class Police(private val map: CityMap, private val grid: GridDrive, seed: Long =
 
     val level: Int
         get() = when {
-            heat < 0.2f -> 0
+            heat < 0.12f -> 0
             heat < 0.45f -> 1
             heat < 0.7f -> 2
             heat < 1.1f -> 3
@@ -36,6 +36,7 @@ class Police(private val map: CityMap, private val grid: GridDrive, seed: Long =
         }
 
     private var quiet = 0f
+    private var spawned = 0
 
     fun addHeat(amount: Float) {
         heat = (heat + amount).coerceAtMost(2.2f)
@@ -60,9 +61,13 @@ class Police(private val map: CityMap, private val grid: GridDrive, seed: Long =
         }
         if (atlas != null && cars.size < want && quiet > 0.4f) {
             val car = spawn(atlas, px, py) ?: null
-            if (car != null) cars.add(car)
+            if (car != null) {
+                cars.add(car)
+                println("POLICE spawn at (" + car.x + "," + car.y + ") heat=" + heat)
+            }
         }
         if (cars.size > want) cars.removeAt(cars.size - 1)
+        if (cars.size > 0) spawned = cars.size
 
         for (c in cars) step(c, dt, px, py)
     }
@@ -76,8 +81,8 @@ class Police(private val map: CityMap, private val grid: GridDrive, seed: Long =
         val j = grid.nodeY(py)
         val options = ArrayList<IntArray>()
         for (d in Dir.values()) {
-            val ti = i + d.di * 2
-            val tj = j + d.dj * 2
+            val ti = i + d.di
+            val tj = j + d.dj
             if (ti < 0 || tj < 0 || ti >= map.blocks || tj >= map.blocks) continue
             options.add(intArrayOf(ti, tj, d.ordinal))
         }

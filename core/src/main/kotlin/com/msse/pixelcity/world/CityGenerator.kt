@@ -38,10 +38,10 @@ class CityGenerator(
                     val yBottom = cy - s[1] * 46f
                     val lw = atlas.width("traffic_light")
                     val lh = atlas.height("traffic_light")
-                    if (map.coversRoad(x, yBottom, lw, lh)) {
-                        lightSolid(x, yBottom, lw, s)
-                        continue
-                    }
+                    // a light that would stand on the tarmac is left out
+                    // completely: it used to leave an invisible collision box on
+                    // the pavement corner that trapped the player
+                    if (map.coversRoad(x, yBottom, lw, lh)) continue
                     lightSolid(x, yBottom, lw, s)
                     map.props.add(
                         Prop(

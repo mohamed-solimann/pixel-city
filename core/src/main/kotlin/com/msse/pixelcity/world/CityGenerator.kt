@@ -24,6 +24,7 @@ class CityGenerator(
         map.buildTiles()
         placeTrafficLights()
         placeBlocks()
+        cleanStreetFurniture()
     }
 
     private fun placeTrafficLights() {
@@ -213,6 +214,37 @@ class CityGenerator(
             sy -= s[1] * 2f
         }
         map.addSolid(sx, sy, 10f, 10f)
+    }
+
+    /**
+     * Benches, bins, hydrants and planters used to end up on the kerb edge and
+     * partly on the tarmac at crossings. Anything that touches a road tile with
+     * a margin is removed, together with its collision box.
+     */
+    private fun cleanStreetFurniture() {
+        val furniture = setOf("bench_a", "bench_b", "bin_a", "hydrant_a", "planter_a", "streetlight_a")
+        val gone = ArrayList<Prop>()
+        for (p in map.props) {
+            if (p.signalI >= 0) continue
+            if (!furniture.contains(p.sprite)) continue
+            if (map.coversRoad(p.x - 10f, p.y - 10f, p.w + 20f, p.h + 20f)) gone.add(p)
+        }
+        for (p in gone) {
+            val baseX = p.x + p.w / 2f
+            val baseY = p.y + p.h * 0.25f
+            var best: com.badlogic.gdx.math.Rectangle? = null
+            var bestD = 26f
+            for (r in map.solids) {
+                val d = kotlin.math.hypot(r.x + r.width / 2f - baseX, r.y + r.height / 2f - baseY)
+                if (d < bestD) {
+                    bestD = d
+                    best = r
+                }
+            }
+            map.props.remove(p)
+            if (best != null) map.removeSolid(best)
+        }
+        println("STREET cleaned " + gone.size + " props off the road")
     }
 
     private fun pick(kind: String): String = when (kind) {

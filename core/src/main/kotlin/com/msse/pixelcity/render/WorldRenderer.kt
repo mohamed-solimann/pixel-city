@@ -1,6 +1,7 @@
 package com.msse.pixelcity.render
 
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.math.MathUtils
@@ -8,6 +9,7 @@ import com.msse.pixelcity.GameConfig
 import com.msse.pixelcity.assets.Atlas
 import com.msse.pixelcity.entities.Car
 import com.msse.pixelcity.entities.Dir
+import com.msse.pixelcity.entities.Officer
 import com.msse.pixelcity.entities.Pedestrian
 import com.msse.pixelcity.entities.Player
 import com.msse.pixelcity.world.CityMap
@@ -46,6 +48,7 @@ class WorldRenderer(
     private val green = Color(0.35f, 0.82f, 0.42f, 1f)
     private val off = Color(0.25f, 0.25f, 0.28f, 0.85f)
     private val tint = Color(1f, 1f, 1f, 1f)
+    private val pixelRegion: TextureRegion by lazy { TextureRegion(ui.pixel) }
 
     fun render(batch: SpriteBatch, cam: OrthographicCamera, player: Player, driving: Boolean) {
         val vw = cam.viewportWidth
@@ -113,6 +116,43 @@ class WorldRenderer(
                 3 -> drawPedestrian(batch, item.ped!!)
             }
         }
+        for (o in officers) {
+            if (o.x < left - 40f || o.x > right + 40f || o.y < bottom - 40f || o.y > top + 40f) continue
+            drawOfficer(batch, o)
+        }
+        for (shot in shots) {
+            batch.setColor(1f, 0.92f, 0.45f, 0.95f)
+            val dx = shot[2] - shot[0]
+            val dy = shot[3] - shot[1]
+            val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+            val steps = (len / 4f).toInt().coerceIn(1, 40)
+            for (k in 0 until steps) {
+                val t = k.toFloat() / steps
+                batch.draw(ui.pixel, shot[0] + dx * t, shot[1] + dy * t, 3f, 3f)
+            }
+            batch.setColor(1f, 0.95f, 0.7f, 0.9f)
+            batch.draw(ui.pixel, shot[0] - 2f, shot[1] - 2f, 6f, 6f)
+        }
+        batch.setColor(Color.WHITE)
+    }
+
+    /** A police officer: navy body, pale face, dark cap. */
+    private fun drawOfficer(batch: SpriteBatch, o: Officer) {
+        batch.setColor(0f, 0f, 0f, 0.22f)
+        batch.draw(ui.shadow, o.x - 9f, o.y - 4f, 18f, 6f)
+        batch.setColor(0.20f, 0.26f, 0.44f, 1f)
+        batch.draw(ui.pixel, o.x - 6f, o.y, 12f, 12f)
+        batch.setColor(0.12f, 0.16f, 0.30f, 1f)
+        batch.draw(ui.pixel, o.x - 6f, o.y, 12f, 3f)
+        batch.setColor(0.94f, 0.78f, 0.62f, 1f)
+        batch.draw(ui.pixel, o.x - 4f, o.y + 12f, 8f, 7f)
+        batch.setColor(0.10f, 0.12f, 0.22f, 1f)
+        batch.draw(ui.pixel, o.x - 5f, o.y + 18f, 10f, 3f)
+        // the walk cycle: legs swing
+        val swing = if (o.frame == 1) 2f else 0f
+        batch.setColor(0.16f, 0.18f, 0.26f, 1f)
+        batch.draw(ui.pixel, o.x - 4f, o.y - 4f + swing, 3f, 5f)
+        batch.draw(ui.pixel, o.x + 1f, o.y - 4f - swing, 3f, 5f)
         batch.setColor(Color.WHITE)
     }
 
@@ -123,6 +163,12 @@ class WorldRenderer(
 
     /** Broken street furniture: x, y, colour index. */
     var debris: List<FloatArray> = emptyList()
+
+    /** Police officers on foot. */
+    var officers: List<Officer> = emptyList()
+
+    /** Bullet tracers: x0, y0, x1, y1, life. */
+    var shots: List<FloatArray> = emptyList()
 
     private val comparator = Comparator<Item> { a, b -> b.y.compareTo(a.y) }
 
@@ -197,11 +243,24 @@ class WorldRenderer(
 
         val rotation = MathUtils.radiansToDegrees * car.angle - 90f
         if (car.police) {
+            // a police car: blue body stripe, white doors, and a light bar on the roof
+            batch.setColor(0.16f, 0.30f, 0.72f, 1f)
+            batch.draw(
+                pixelRegion,
+                car.x - car.w / 2f, car.y - car.h * 0.16f,
+                car.w / 2f, car.h * 0.16f,
+                car.w, car.h * 0.32f,
+                1f, 1f, rotation
+            )
             val flash = ((System.currentTimeMillis() / 180L) % 2L) == 0L
-            batch.setColor(if (flash) Color(0.95f, 0.25f, 0.25f, 1f) else Color(0.25f, 0.45f, 1f, 1f))
-            val bx = car.x - 6f
-            val by = car.y + car.h / 2f - 3f
-            batch.draw(ui.pixel, bx, by, 12f, 4f)
+            batch.setColor(if (flash) Color(0.98f, 0.24f, 0.22f, 1f) else Color(0.25f, 0.48f, 1f, 1f))
+            batch.draw(
+                pixelRegion,
+                car.x - 7f, car.y + car.h * 0.22f,
+                7f, 2f,
+                14f, 4f,
+                1f, 1f, rotation
+            )
             batch.setColor(Color.WHITE)
         }
         batch.draw(
@@ -257,11 +316,7 @@ class WorldRenderer(
         val h = atlas.height(name)
         val region = atlas.region(name)
         if (ped.dead) {
-            batch.draw(ui.shadow, ped.x - 11f, ped.y - 5f, 22f, 8f)
-            batch.draw(region, ped.x - h / 2f, ped.y - w / 2f + 4f, h / 2f, w / 2f, h, w, 1f, 1f, 90f)
-            batch.setColor(0.78f, 0.74f, 0.74f, 1f)
-            batch.draw(ui.pixel, ped.x - 9f, ped.y - 1f, 18f, 2f)
-            batch.setColor(Color.WHITE)
+            drawDeadBody(batch, ped)
             return
         }
         if (ped.down > 0f || ped.knock > 0f) {
@@ -278,6 +333,28 @@ class WorldRenderer(
         } else {
             batch.draw(region, ped.x - w / 2f, ped.y, w, h)
         }
+        batch.setColor(Color.WHITE)
+    }
+
+    /** A body on the ground: head, torso, legs and an arm, with a shadow. */
+    private fun drawDeadBody(batch: SpriteBatch, ped: Pedestrian) {
+        batch.setColor(0f, 0f, 0f, 0.26f)
+        batch.draw(ui.shadow, ped.x - 13f, ped.y - 7f, 26f, 10f)
+        val shirt = when (ped.archetype % 4) {
+            0 -> Color(0.74f, 0.28f, 0.26f, 1f)
+            1 -> Color(0.26f, 0.38f, 0.64f, 1f)
+            2 -> Color(0.32f, 0.54f, 0.36f, 1f)
+            else -> Color(0.80f, 0.64f, 0.32f, 1f)
+        }
+        batch.setColor(Color(0.24f, 0.26f, 0.34f, 1f))
+        batch.draw(ui.pixel, ped.x + 6f, ped.y - 1f, 9f, 5f)
+        batch.setColor(shirt)
+        batch.draw(ui.pixel, ped.x - 8f, ped.y - 2f, 15f, 8f)
+        batch.draw(ui.pixel, ped.x - 5f, ped.y + 5f, 7f, 3f)
+        batch.setColor(Color(0.93f, 0.78f, 0.62f, 1f))
+        batch.draw(ui.pixel, ped.x - 14f, ped.y, 6f, 6f)
+        batch.setColor(Color(0.16f, 0.14f, 0.18f, 1f))
+        batch.draw(ui.pixel, ped.x - 14f, ped.y + 5f, 6f, 2f)
         batch.setColor(Color.WHITE)
     }
 

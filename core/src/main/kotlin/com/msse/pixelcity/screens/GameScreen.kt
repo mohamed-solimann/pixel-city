@@ -32,6 +32,7 @@ import com.msse.pixelcity.world.Prop
 import com.msse.pixelcity.world.CityMap
 import com.msse.pixelcity.world.PedestrianSystem
 import com.msse.pixelcity.world.Police
+import com.msse.pixelcity.entities.Officer
 import com.msse.pixelcity.world.Signals
 import com.msse.pixelcity.world.TrafficSystem
 import kotlin.math.abs
@@ -63,6 +64,7 @@ class GameScreen(
     private var chaseDemo: ChaseDriver? = null
     private var freeDrive: FreeDriveTest? = null
     private var chaseLog = 0f
+    private var bustedTime = 0f
 
     private val player = Player()
     private val grid = GridDrive(map)
@@ -284,7 +286,13 @@ class GameScreen(
         signals.update(dt)
         traffic.update(dt)
         peds.update(dt)
-        police.update(dt, player.x, player.y, atlas)
+        val heading = if (driving) myCar?.angle ?: 0f else when (player.dir) {
+            "up" -> (Math.PI / 2).toFloat()
+            "down" -> (-Math.PI / 2).toFloat()
+            "left" -> Math.PI.toFloat()
+            else -> 0f
+        }
+        police.update(dt, player.x, player.y, heading, driving, atlas) { arrest() }
         if (System.getenv("PIXELCITY_CHASE") != null) {
             chaseLog += dt
             if (chaseLog > 1f) {
@@ -323,12 +331,15 @@ class GameScreen(
         allCars.addAll(traffic.cars)
         allCars.addAll(police.cars)
         world.cars = allCars
+        world.officers = police.officers
+        world.shots = police.shots
 
         batch.projectionMatrix = cam.combined
         batch.begin()
         world.render(batch, cam, player, driving)
         batch.end()
 
+        if (bustedTime > 0f) bustedTime -= dt
         if (hintTime > 0f) hintTime -= dt
         val hintAlpha = min(1f, hintTime)
 
@@ -655,6 +666,32 @@ class GameScreen(
             }
         }
         return best
+    }
+
+    /** An officer reached the player: busted, heat cleared, back on the pavement. */
+    private fun arrest() {
+        if (bustedTime > 0f) return
+        bustedTime = 2.2f
+        val car = myCar
+        if (car != null) {
+            car.driver = false
+            car.speed = 0f
+            traffic.rejoin(car)
+            driving = false
+            myCar = null
+        }
+        police.clear()
+        var px = player.x
+        var py = player.y
+        var guard = 0
+        while (!map.walkable(px, py) && guard++ < 60) {
+            px += 8f
+        }
+        player.x = px.coerceIn(16f, map.world - 16f)
+        player.y = py.coerceIn(16f, map.world - 16f)
+        rig.snapTo(player.x, player.y)
+        showHint("BUSTED - the police got you", 2.5f)
+        audio.click()
     }
 
     /** A police car touching the player's car is a hit: both bounce, heat rises. */

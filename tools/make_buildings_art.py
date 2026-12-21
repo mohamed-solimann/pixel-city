@@ -117,8 +117,9 @@ def pitched_roof(c, x, y, w, h, pal, seed):
     c.hline(x, ridge + 1, w, mix(pal["roof"], (30, 30, 34, 255), 0.22))
     # eaves: light on the top edge, shadow on the bottom
     c.hline(x, y, w, mix(pal["roof_top"], (255, 250, 235, 255), 0.25))
-    c.hline(x, y + h - 2, w, shade(pal["roof"], 0.58))
-    c.hline(x, y + h - 1, w, shade(pal["roof"], 0.44))
+    c.hline(x, y + h - 3, w, shade(pal["roof"], 0.70))
+    c.hline(x, y + h - 2, w, shade(pal["roof"], 0.54))
+    c.hline(x, y + h - 1, w, shade(pal["roof"], 0.38))
     # parapet shadow falling inwards from the sun side
     for i in range(3):
         c.hline(x, y + i, w, mix(pal["roof_top"], (40, 40, 44, 255), 0.18 - i * 0.05))
@@ -134,6 +135,9 @@ def flat_roof(c, x, y, w, h, pal, seed):
     c.rect(x, y + h - EDGE, w, EDGE, shade(pal["roof"], 0.62))
     c.rect(x, y, EDGE, h, mix(pal["roof"], (255, 248, 232, 255), 0.18))
     c.rect(x + w - EDGE, y, EDGE, h, shade(pal["roof"], 0.7))
+    # gravel edge band just inside the parapet
+    for k in range(EDGE, EDGE + 3):
+        c.hline(x + k, y + k, w - k * 2, mix(pal["roof"], (196, 190, 180, 255), 0.25))
     # inner shadow from the parapet
     c.hline(x + EDGE, y + EDGE, w - EDGE * 2, shade(pal["roof"], 0.8))
     c.vline(x + w - EDGE - 1, y + EDGE, h - EDGE * 2, shade(pal["roof"], 0.82))
@@ -188,9 +192,9 @@ def planter(c, x, y, w=16, h=8):
 
 def wall_strip(c, x, y, w, h, pal, style, seed):
     """The street-side wall, seen almost edge on: shadowed, with a door."""
-    c.rect(x, y, w, h, shade(pal["wall"], 0.60))
-    texture(c, x, y, w, h, shade(pal["wall"], 0.60), shade(pal["wall_dark"], 0.68), seed, 0.09)
-    c.rect(x, y, w, 4, shade(pal["wall"], 0.42))
+    c.rect(x, y, w, h, shade(pal["wall"], 0.52))
+    texture(c, x, y, w, h, shade(pal["wall"], 0.52), shade(pal["wall_dark"], 0.60), seed, 0.09)
+    c.rect(x, y, w, 5, shade(pal["wall"], 0.34))
     c.hline(x, y + 4, w, shade(pal["wall_dark"], 0.7))
     c.rect(x, y + h - 3, w, 3, shade(pal["wall_dark"], 0.86))
     if style == "shop":
@@ -241,6 +245,9 @@ def building(c, x, y, w, h, pal, style, seed):
             c.rect(vx + 1, vy + 1, 2, 2, (110, 114, 118, 255))
         if w > 100:
             skylight(c, x + 40, y + h - 30, 16, 11)
+        if w > 120:
+            ac_unit(c, x + w // 2 - 6, y + 20, 16, 12)
+            planter(c, x + w // 2 + 16, y + 22, 14, 8)
     else:
         flat_roof(c, x, y, w, roof_h, pal, seed)
         stair_hut(c, x + w - 34, y + 8)

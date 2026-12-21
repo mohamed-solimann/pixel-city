@@ -104,6 +104,25 @@ def ambient():
     return out
 
 
+def siren():
+    """Two-tone police siren, one wail cycle that loops cleanly."""
+    dur = 1.6
+    out = []
+    for i in range(int(RATE * dur)):
+        t = i / RATE
+        # 0..0.8s high tone, 0.8..1.6s low tone, with a soft glide between
+        if t < 0.8:
+            f = 760.0
+        else:
+            f = 560.0
+        glide = min(1.0, min(t % 0.8, 0.8 - (t % 0.8)) / 0.06)
+        amp = 0.30 * (0.55 + 0.45 * glide)
+        s = math.sin(2 * math.pi * f * t) * amp
+        s += math.sin(2 * math.pi * f * 2 * t) * amp * 0.18
+        out.append(s)
+    return out
+
+
 def main():
     import os
     os.makedirs("assets/audio", exist_ok=True)
@@ -113,7 +132,8 @@ def main():
     write("click.wav", click())
     write("crash.wav", crash())
     write("ambient.wav", ambient())
-    print("wrote 6 sounds to assets/audio")
+    write("siren.wav", siren())
+    print("wrote 7 sounds to assets/audio")
 
 
 if __name__ == "__main__":

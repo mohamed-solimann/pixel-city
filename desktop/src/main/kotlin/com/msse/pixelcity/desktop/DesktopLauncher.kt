@@ -13,7 +13,8 @@ object DesktopLauncher {
     fun main(args: Array<String>) {
         val config = Lwjgl3ApplicationConfiguration()
         config.setTitle("Pixel City")
-        config.setWindowedMode(1280, 720)
+        val small = System.getenv("PIXELCITY_SMALL") != null
+        if (small) config.setWindowedMode(640, 360) else config.setWindowedMode(1280, 720)
         config.useVsync(true)
         config.setForegroundFPS(60)
         config.setBackBufferConfig(8, 8, 8, 8, 16, 0, 4)

@@ -3,6 +3,7 @@ package com.msse.pixelcity.audio
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.audio.Sound
 import com.badlogic.gdx.utils.Disposable
+import kotlin.math.min
 
 /**
  * All game audio. Sounds are synthesised by tools/make_sound.py, so the whole
@@ -19,9 +20,11 @@ class GameAudio : Disposable {
     private var click: Sound? = null
     private var crash: Sound? = null
     private var ambient: Sound? = null
+    private var siren: Sound? = null
 
     private var engineId = -1L
     private var ambientId = -1L
+    private var sirenId = -1L
     private var lastStepFrame = -1
 
     var muted = false
@@ -34,6 +37,7 @@ class GameAudio : Disposable {
         click = sound("audio/click.wav")
         crash = sound("audio/crash.wav")
         ambient = sound("audio/ambient.wav")
+        siren = sound("audio/siren.wav")
         ambientId = ambient?.loop(0.25f) ?: -1L
     }
 
@@ -51,8 +55,34 @@ class GameAudio : Disposable {
             engineId = -1L
             ambient?.stop(ambientId)
             ambientId = -1L
+            siren?.stop(sirenId)
+            sirenId = -1L
         } else {
             ambientId = ambient?.loop(0.25f) ?: -1L
+        }
+    }
+
+    /**
+     * The police siren: silent when no police car is near, louder as they close
+     * in, and the pitch rises a little with the wanted level.
+     */
+    fun updateSiren(nearestPolice: Float, wantedLevel: Int) {
+        val s = siren ?: return
+        if (muted || wantedLevel <= 0 || nearestPolice > 900f) {
+            if (sirenId != -1L) {
+                s.stop(sirenId)
+                sirenId = -1L
+            }
+            return
+        }
+        val near = 1f - (nearestPolice / 900f).coerceIn(0f, 1f)
+        val volume = 0.10f + near * 0.55f
+        val pitch = 0.92f + min(0.25f, wantedLevel * 0.045f)
+        if (sirenId == -1L) {
+            sirenId = s.loop(volume, pitch, 0f)
+        } else {
+            s.setVolume(sirenId, volume)
+            s.setPitch(sirenId, pitch)
         }
     }
 
@@ -101,6 +131,7 @@ class GameAudio : Disposable {
     }
 
     override fun dispose() {
+        siren?.stop()
         engine?.dispose()
         step?.dispose()
         horn?.dispose()

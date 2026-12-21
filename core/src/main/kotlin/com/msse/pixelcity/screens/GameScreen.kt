@@ -16,6 +16,7 @@ import com.msse.pixelcity.entities.Dir
 import com.msse.pixelcity.entities.Player
 import com.msse.pixelcity.input.Controls
 import com.msse.pixelcity.input.ChaseDriver
+import com.msse.pixelcity.input.CrashDriver
 import com.msse.pixelcity.input.DemoDriver
 import com.msse.pixelcity.input.FreeDriveTest
 import com.msse.pixelcity.input.StuckTest
@@ -63,8 +64,19 @@ class GameScreen(
     private var stuckTest: StuckTest? = null
     private var chaseDemo: ChaseDriver? = null
     private var freeDrive: FreeDriveTest? = null
+    private var crashDemo: CrashDriver? = null
+    private var policeEnabled = true
+    private var crashLog = false
+    private var crashLogAt = 0f
     private var chaseLog = 0f
     private var bustedTime = 0f
+    private var fpsFrames = 0
+    private var fpsTime = 0f
+    private var fpsValue = 0f
+    private var fpsWorst = 999f
+    private var fpsReport = 0f
+    private var logicNanos = 0L
+    private var drawNanos = 0L
 
     private val player = Player()
     private val grid = GridDrive(map)
@@ -140,6 +152,10 @@ class GameScreen(
             beginChaseDemo()
             chaseDemo = ChaseDriver(this)
         }
+        if (System.getenv("PIXELCITY_CRASH") != null) {
+            beginCrashDemo()
+            crashDemo = CrashDriver(this)
+        }
         if (System.getenv("PIXELCITY_FREEDRIVE") != null) {
             beginStuckRepro()
             freeDrive = FreeDriveTest(this)
@@ -186,6 +202,50 @@ class GameScreen(
     fun playerCar(): Car? = myCar
 
     fun testCar(): Car? = myCar
+
+    /** Places the car facing a traffic light, with another car beyond it. */
+    private fun beginCrashDemo() {
+        // the clip is about the crash and the pole: keep the police out of it
+        policeEnabled = false
+        police.clear()
+        val mine = traffic.cars.firstOrNull() ?: return
+        var pole: com.badlogic.gdx.math.Rectangle? = null
+        var best = 1e9f
+        val px = map.nodeCenterX(6)
+        val py = map.nodeCenterY(5)
+        for (r in map.solids) {
+            val p = propFor(r) ?: continue
+            if (!BREAKABLE.contains(p.sprite)) continue
+            val d = hypot(r.x + r.width / 2f - px, r.y + r.height / 2f - py)
+            if (d < best) {
+                best = d
+                pole = r
+            }
+        }
+        val target = pole
+        val tx = if (target != null) target.x + target.width / 2f else px
+        val ty = if (target != null) target.y + target.height / 2f else py
+        mine.driver = true
+        mine.angle = (Math.PI / 2).toFloat()
+        mine.dir = Dir.N
+        mine.x = tx
+        mine.y = ty - 6f
+        mine.speed = 150f
+        myCar = mine
+        driving = true
+        rig.snapTo(mine.x, mine.y)
+        val other = traffic.cars.firstOrNull { it !== mine }
+        if (other != null) {
+            other.dir = Dir.N
+            other.angle = Dir.N.angle
+            other.x = tx
+            other.y = ty + 130f
+            other.speed = 0f
+            other.bump = 30f
+        }
+        println("CRASH demo pole=(" + tx + "," + ty + ") car=(" + mine.x + "," + mine.y + ")")
+        crashLog = true
+    }
 
     /**
      * The GTA-2 demo: the player drives along a lane with people in the road,
@@ -275,6 +335,23 @@ class GameScreen(
     override fun render(delta: Float) {
         val dt = min(delta, 0.05f)
         frameCount++
+        fpsFrames++
+        fpsTime += delta
+        fpsReport += delta
+        if (fpsReport >= 5f) {
+            fpsValue = fpsFrames / fpsTime
+            fpsWorst = min(fpsWorst, fpsValue)
+            val logicAvg = if (fpsFrames > 0) logicNanos / fpsFrames / 1000000f else 0f
+            val drawAvg = if (fpsFrames > 0) drawNanos / fpsFrames / 1000000f else 0f
+            println("PERF fps=" + fpsValue + " worst5s=" + fpsWorst +
+                " logicMs=" + logicAvg + " drawMs=" + drawAvg +
+                " cars=" + traffic.cars.size + " police=" + police.cars.size + " peds=" + peds.people.size)
+            fpsFrames = 0
+            fpsTime = 0f
+            fpsReport = 0f
+            logicNanos = 0L
+            drawNanos = 0L
+        }
 
         controls.tickTime(dt)
         controls.poll()
@@ -282,7 +359,9 @@ class GameScreen(
         stuckTest?.update(dt)
         chaseDemo?.update(dt)
         freeDrive?.update(dt)
+        crashDemo?.update(dt)
 
+        val tLogic = System.nanoTime()
         signals.update(dt)
         traffic.update(dt)
         peds.update(dt)
@@ -292,7 +371,7 @@ class GameScreen(
             "left" -> Math.PI.toFloat()
             else -> 0f
         }
-        police.update(dt, player.x, player.y, heading, driving, atlas) { arrest() }
+        if (policeEnabled) police.update(dt, player.x, player.y, heading, driving, atlas) { arrest() }
         if (System.getenv("PIXELCITY_CHASE") != null) {
             chaseLog += dt
             if (chaseLog > 1f) {
@@ -319,11 +398,16 @@ class GameScreen(
         }
 
         if (driving) updateDrive(dt) else updateWalk(dt)
+        logicNanos += System.nanoTime() - tLogic
+        var nearestPolice = 9999f
+        for (p in police.cars) nearestPolice = min(nearestPolice, hypot(p.x - player.x, p.y - player.y))
+        audio.updateSiren(nearestPolice, police.level)
         audio.updateEngine(driving, myCar?.speed ?: 0f)
         if (!driving) audio.footstep(player.frame)
 
         updateCamera(dt)
 
+        val tDraw = System.nanoTime()
         Gdx.gl.glClearColor(0.10f, 0.10f, 0.15f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
 
@@ -353,6 +437,7 @@ class GameScreen(
         drawOverlay(dt)
 
         if (demo != null && demo!!.time > 30f) demo = null
+        drawNanos += System.nanoTime() - tDraw
         capture?.update(dt)
     }
 
@@ -378,6 +463,13 @@ class GameScreen(
         font.data.setScale(l.unit / 900f * 1.6f)
         font.color = Color(0.97f, 0.96f, 1f, 0.95f)
         font.draw(batch, label, hudCam.viewportWidth - l.unit * 0.26f, hudCam.viewportHeight - l.unit * 0.06f)
+
+        if (fpsValue > 0f) {
+            font.data.setScale(l.unit / 900f * 1.1f)
+            font.color = Color(0.86f, 0.90f, 0.95f, 0.75f)
+            font.draw(batch, fpsValue.toInt().toString() + " fps", hudCam.viewportWidth - l.unit * 0.26f,
+                hudCam.viewportHeight - l.unit * 0.155f)
+        }
 
         // wanted level: one red square per star, in the spirit of GTA 2
         val stars = police.level
@@ -518,6 +610,13 @@ class GameScreen(
             }
         }
 
+        if (crashLog) {
+            crashLogAt += dt
+            if (crashLogAt > 0.5f) {
+                crashLogAt = 0f
+                println("CRASHLOG pos=(" + car.x + "," + car.y + ") speed=" + car.speed + " angle=" + car.angle)
+            }
+        }
         hitPeople(car, hw, hh)
         unstick(car, m, dt)
 
@@ -644,6 +743,7 @@ class GameScreen(
             map.props.remove(prop)
             if (prop.signalI >= 0) signals.breakLight(prop.signalI, prop.signalJ)
             debris.add(floatArrayOf(r.x + r.width / 2f, r.y + r.height / 2f, (prop.sprite.length % 3).toFloat()))
+            println("BROKEN " + prop.sprite + " at (" + (r.x + r.width / 2f) + "," + (r.y + r.height / 2f) + ")")
             police.addHeat(0.2f)
             shake = max(shake, 0.25f)
             audio.impact()

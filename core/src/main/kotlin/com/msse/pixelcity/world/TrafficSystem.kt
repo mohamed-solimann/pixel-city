@@ -267,8 +267,10 @@ class TrafficSystem(
             c.y = ny
         }
 
-        // grid driving: a car never holds an angle between two directions
-        c.angle = d.angle
+        var da = d.angle - c.angle
+        while (da > Math.PI) da -= (Math.PI * 2).toFloat()
+        while (da < -Math.PI) da += (Math.PI * 2).toFloat()
+        c.angle += max(-6f * dt, min(6f * dt, da))
 
         val done = if (d.perpendicularX) (c.y - ty) * d.dy >= 0 else (c.x - tx) * d.dx >= 0
         if (done) {
